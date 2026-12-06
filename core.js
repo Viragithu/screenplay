@@ -27,91 +27,35 @@
     const now = Date.now();
     return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', created: now, updated: now };
   }
-  /* ---------- قالب‌های سناریو (قدم‌به‌قدم) ---------- */
-  // sug = زمان پیشنهادی به ثانیه (فقط به‌عنوان راهنما نشان داده می‌شود)
-  const TEMPLATES = [
-    { k: 'reel', name: 'ریلز کوتاه', desc: 'هوک، مشکل، راه‌حل، اثبات، دعوت · حدود ۳۰ ثانیه', target: [15, 45], steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۳ ثانیه', sug: 3, hint: 'یه جمله یا تصویر که اسکرول رو متوقف کنه. از وسط ماجرا شروع کن، نه با سلام و معرفی.' },
-      { name: 'مشکل', time: '۳ تا ۸ ثانیه', sug: 5, hint: 'دردی که مخاطب داره، با زبان خودش؛ طوری که بگه «این منم».' },
-      { name: 'راه‌حل', time: '۸ تا ۲۰ ثانیه', sug: 12, hint: 'چی کار می‌کنیم یا محصول چطور حلش می‌کنه. نشون بده، فقط تعریف نکن.' },
-      { name: 'اثبات', time: '۲۰ تا ۲۶ ثانیه', sug: 6, hint: 'نتیجه، نظر مشتری، عدد، یا قبل و بعد.' },
-      { name: 'دعوت', role: 'cta', time: '۴ ثانیه‌ی آخر', sug: 4, hint: 'فقط یه درخواست واضح: نوبت بگیر، دایرکت بده، ذخیره کن…' },
-    ] },
-    { k: 'viral', name: 'فرمول فیلم وایرال (۱۰ قدم)', desc: 'هوک، وعده، ارزش، حلقه‌ی باز، غافلگیری، دعوت · برای ویدیوی قصه‌دار و یوتیوب', steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۴ ثانیه', sug: 4, hint: 'اوجِ داستان، بی‌توضیح.' },
-      { name: 'وعده', time: '۴ تا ۸ ثانیه', sug: 4, hint: 'یه جمله که سؤال بسازه.' },
-      { name: 'ارزش ۱', time: 'تا ۰:۲۰', hint: 'لحظه‌ای که بیننده خودش رو می‌بینه.' },
-      { name: 'حلقه‌ی باز ۱', time: 'قبل از ۰:۳۰', hint: 'دشمن میاد؛ سؤالِ بی‌جواب.' },
-      { name: 'ارزش ۲', time: 'وسطِ فیلم', hint: 'لحظه‌ی «آها»: یه تصویر، یه جمله.' },
-      { name: 'دعوتِ نرم', time: '۶۰٪ فیلم', hint: 'یه سؤال توی خودِ داستان (همون سؤالی که کامنت پین‌شده می‌شه).' },
-      { name: 'حلقه‌ی باز ۲', time: '۷۰٪ فیلم', hint: 'آزمونِ آخر: دووم میاره؟' },
-      { name: 'غافلگیری', time: '۸۵٪ فیلم', hint: 'یه لحظه که همه‌چی رو برعکس کنه.' },
-      { name: 'ارزش ۳', time: 'پایان', hint: 'جمله‌ای که اسکرین‌شات می‌شه.' },
-      { name: 'دعوتِ نهایی', role: 'cta', time: '۲۰ ثانیه‌ی آخر', sug: 20, hint: 'End screen + فیلمِ بعدیِ کانال.' },
-    ], tips: [
-      'بسته‌بندی قبل از کلیک: تایتل + کاور + هوک باید با هم یه قول بدن.',
-      'وسطِ فیلم هیچ‌وقت نگو «سابسکرایب کن»؛ فقط سؤال بپرس.',
-      'هر ۲۰ ثانیه یه سؤالِ تازه توی ذهنِ بیننده باز کن.',
-      'از هر فیلم ۳ تا Shorts عمودی دربیار؛ اولی = هوکِ فیلم.',
-      'کامنتِ پین‌شده = همون سؤالِ دعوتِ نرم، لحظه‌ی انتشار.',
-    ] },
-    { k: 'beforeafter', name: 'قبل و بعد (کلینیک و زیبایی)', desc: 'نتیجه اول، بعد داستان · حدود ۳۰ تا ۴۵ ثانیه', target: [20, 60], steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۳ ثانیه', sug: 3, hint: 'نتیجه‌ی نهایی یا لحظه‌ی واکنش رو اول نشون بده.' },
-      { name: 'قبل', time: '۳ تا ۱۰ ثانیه', sug: 7, hint: 'مشکل و حسِ مراجع، با زبان خودش.' },
-      { name: 'فرایند', time: '۱۰ تا ۲۵ ثانیه', sug: 15, hint: 'چه کاری انجام شد؛ کوتاه، قابل‌فهم و بدون اصطلاح پزشکی.' },
-      { name: 'بعد', time: '۲۵ تا ۳۵ ثانیه', sug: 10, hint: 'نتیجه + واکنش واقعی مراجع.' },
-      { name: 'اعتماد', time: '۳۵ تا ۴۰ ثانیه', sug: 5, hint: 'دکتر، تجربه، مجوز یا تعداد مراجع؛ بدون ادعای غیرواقعی.' },
-      { name: 'دعوت', role: 'cta', time: '۴ ثانیه‌ی آخر', sug: 4, hint: 'نوبت مشاوره یا دایرکت؛ فقط یه درخواست.' },
-    ] },
-    { k: 'product', name: 'معرفی محصول', desc: 'نیاز، محصول، فایده، پیشنهاد · حدود ۳۰ ثانیه', target: [15, 45], steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۳ ثانیه', sug: 3, hint: 'یه لحظه‌ی دیدنی از محصول یا یه سؤال که مخاطب رو درگیر کنه.' },
-      { name: 'نیاز', time: '۳ تا ۸ ثانیه', sug: 5, hint: 'مخاطب چه مشکلی یا چه آرزویی داره؟' },
-      { name: 'محصول', time: '۸ تا ۱۵ ثانیه', sug: 7, hint: 'محصول در دست، در حال استفاده؛ از نزدیک.' },
-      { name: 'فایده‌ها', time: '۱۵ تا ۲۴ ثانیه', sug: 9, hint: 'سه ویژگی، و برای هر کدوم بگو چه فایده‌ای برای مخاطب داره.' },
-      { name: 'پیشنهاد', time: '۲۴ تا ۲۷ ثانیه', sug: 3, hint: 'قیمت، تخفیف یا مهلت؛ دلیلی برای همین الان.' },
-      { name: 'دعوت', role: 'cta', time: '۳ ثانیه‌ی آخر', sug: 3, hint: 'کجا و چطور بخره؛ فقط یه راه.' },
-    ] },
-    { k: 'tips', name: 'آموزشی / نکته‌ای', desc: '«۳ اشتباه…»، «۵ نکته…» · مناسب ذخیره و اشتراک', target: [15, 60], steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۳ ثانیه', sug: 3, hint: 'وعده‌ی عددی و مشخص؛ مثلاً «۳ اشتباهی که پوستت رو خراب می‌کنه».' },
-      { name: 'نکته ۱', time: '', sug: 7, hint: 'کوتاه، با یه تصویر یا مثال.' },
-      { name: 'نکته ۲', time: '', sug: 7, hint: 'کوتاه، با یه تصویر یا مثال.' },
-      { name: 'نکته ۳', time: '', sug: 7, hint: 'بهترین نکته رو آخر بذار.' },
-      { name: 'جمع‌بندی و دعوت', role: 'cta', time: 'آخر', sug: 4, hint: '«ذخیره کن»، «برای کسی که لازم داره بفرست» یا «فالو کن برای بخش بعد».' },
-    ] },
-    { k: 'free', name: 'آزاد', desc: 'خودت قدم‌ها رو می‌سازی', steps: [
-      { name: 'هوک', role: 'hook', time: '۰ تا ۳ ثانیه', sug: 3, hint: 'شروعی که اسکرول رو متوقف کنه.' },
-      { name: 'قدم ۲', time: '', hint: '' },
-      { name: 'دعوت', role: 'cta', time: 'آخر', hint: 'فقط یه درخواست واضح.' },
-    ] },
-    { k: 'film', name: 'فیلم‌نامه (صحنه و دیالوگ)', desc: 'برای سناریوهای بازیگری با شخصیت و دیالوگ', steps: [] },
+  /* ---------- سناریوی ساده: قلاب، بدنه، دعوت به اقدام ---------- */
+  const PARTS = [
+    { name: 'قلاب', role: 'hook', hint: '۳ ثانیه‌ی اول: جمله یا تصویری که بیننده رو نگه داره.' },
+    { name: 'بدنه', role: 'body', hint: 'حرف اصلی: مشکل، راه‌حل، نتیجه.' },
+    { name: 'دعوت به اقدام', role: 'cta', hint: 'آخر ویدیو: بیننده چی کار کنه؟ فقط یه درخواست.' },
   ];
-  const template = k => TEMPLATES.find(t => t.k === k) || TEMPLATES[0];
-  function newBeat(st) {
-    st = st || {};
-    return { id: uid(), name: st.name || 'قدم تازه', role: st.role || '', time: st.time || '', sug: st.sug || 0, hint: st.hint || '', sec: 0, visual: '', voice: '', ost: '' };
-  }
-  const beatsFor = k => template(k).steps.map(newBeat);
-  function newScript(title, clientId, tk) {
-    const now = Date.now(), k = tk || 'reel';
+  function newBeat(st) { st = st || {}; return { id: uid(), name: st.name || 'بخش تازه', role: st.role || '', hint: st.hint || '', text: '' }; }
+  const simpleBeats = () => PARTS.map(newBeat);
+  function newScript(title, clientId, mode) {
+    const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
       author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', created: now, updated: now,
-      mode: k === 'film' ? 'film' : 'beats', template: k, beats: k === 'film' ? [] : beatsFor(k),
-      blocks: [{ t: 'scene', x: '' }] };
+      mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
-  const BEAT_TEXT = ['visual', 'voice', 'ost'];
-  const beatHas = b => BEAT_TEXT.some(k => b[k].trim());
+  const beatHas = b => !!b.text.trim();
   function cleanBeats(bs) {
     return (Array.isArray(bs) ? bs : []).filter(b => b && typeof b === 'object').map(b => {
-      const o = Object.assign(newBeat(), b);
-      for (const k of ['id', 'name', 'role', 'time', 'hint', 'visual', 'voice', 'ost']) o[k] = String(o[k] == null ? '' : o[k]);
-      o.id = o.id || uid(); o.sec = Math.max(0, Math.min(3600, parseInt(o.sec, 10) || 0)); o.sug = parseInt(o.sug, 10) || 0;
+      const o = newBeat();
+      for (const k of ['id', 'name', 'role', 'hint']) if (b[k] != null) o[k] = String(b[k]);
+      o.id = o.id || uid();
+      // نسخه‌ی قبلی سه خانه‌ی جدا داشت؛ در یک متن جمع می‌شوند
+      if (typeof b.text === 'string') o.text = b.text;
+      else o.text = [b.visual && 'تصویر: ' + b.visual, b.voice, b.ost && 'متن روی صفحه: ' + b.ost].filter(x => x && String(x).trim()).join('\n');
       return o;
     });
   }
-  /* زمان گفتار: فارسیِ محاوره حدود ۲.۳ کلمه در ثانیه */
+  /* زمان خواندن: فارسیِ محاوره حدود ۲.۳ کلمه در ثانیه */
   const voiceSec = t => { const w = String(t || '').trim() ? String(t).trim().split(/\s+/).length : 0; return w ? Math.max(1, Math.round(w / 2.3)) : 0; };
-  const beatSec = b => b.sec > 0 ? b.sec : voiceSec(b.voice);
-  const totalSec = bs => bs.reduce((a, b) => a + beatSec(b), 0);
+  const totalSec = bs => bs.reduce((a, b) => a + voiceSec(b.text), 0);
   function fmtSec(n) {
     if (!n) return '۰ ثانیه';
     if (n < 60) return fa(n) + ' ثانیه';
@@ -119,31 +63,13 @@
     return fa(m) + ' دقیقه' + (r ? ' و ' + fa(r) + ' ثانیه' : '');
   }
   const hasContent = s => s.mode === 'beats' ? s.beats.some(beatHas) : s.blocks.some(b => b.x.trim());
-  /* سنجش سناریو: چیزهایی که یه سناریوی قوی لازم داره */
-  function checks(s) {
-    const out = [];
-    const hook = s.beats.find(b => b.role === 'hook'), cta = s.beats.filter(b => b.role === 'cta').pop();
-    out.push({ ok: !!s.logline.trim(), label: 'ایده در یک جمله' });
-    out.push({ ok: !!s.goal.trim(), label: 'هدف: بیننده بعدش چی کار کنه' });
-    if (hook) out.push({ ok: beatHas(hook), label: 'هوک نوشته شده' });
-    if (cta) out.push({ ok: beatHas(cta), label: 'دعوت آخر نوشته شده' });
-    const empty = s.beats.filter(b => !beatHas(b)).length;
-    out.push({ ok: !empty, label: empty ? fa(empty) + ' قدم هنوز خالیه' : 'همه‌ی قدم‌ها نوشته شده' });
-    const T = template(s.template), tot = totalSec(s.beats);
-    if (T.target && tot) out.push({ ok: tot >= T.target[0] && tot <= T.target[1], label: 'مدت مناسب این قالب: ' + fa(T.target[0]) + ' تا ' + fa(T.target[1]) + ' ثانیه' });
-    out.push({ ok: !!(s.cover.trim() || s.caption.trim()), label: 'کاور یا کپشن' });
-    return out;
-  }
-  /* قدم‌ها به شکل خط‌های فیلم‌نامه، برای صفحه‌بندی PDF */
+  /* بخش‌ها به شکل خط‌های فیلم‌نامه، برای صفحه‌بندی PDF */
   function beatsToBlocks(s) {
     const out = [];
     for (const b of s.beats) {
-      const sec = beatSec(b);
-      out.push({ t: 'scene', x: b.name + (sec ? ' — ' + fmtSec(sec) : '') });
-      if (b.visual.trim()) out.push({ t: 'action', x: 'تصویر: ' + b.visual.trim() });
-      if (b.voice.trim()) out.push({ t: 'action', x: 'گفتار: ' + b.voice.trim() });
-      if (b.ost.trim()) out.push({ t: 'ost', x: b.ost.trim() });
-      if (!beatHas(b)) out.push({ t: 'action', x: '—' });
+      out.push({ t: 'scene', x: b.name });
+      const paras = b.text.split('\n').map(x => x.trim()).filter(Boolean);
+      if (paras.length) paras.forEach(x => out.push({ t: 'action', x })); else out.push({ t: 'action', x: '—' });
     }
     return out;
   }
@@ -159,17 +85,17 @@
   function cleanScript(s) {
     const src = s && typeof s === 'object' ? s : {};
     const o = Object.assign(newScript(), src);
-    for (const k of ['clientId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags', 'template']) o[k] = String(o[k] == null ? '' : o[k]);
+    for (const k of ['clientId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags']) o[k] = String(o[k] == null ? '' : o[k]);
     if (!o.title.trim()) o.title = 'سناریوی بی‌نام';
     if (!STATUS.some(x => x.k === o.status)) o.status = 'idea';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     o.blocks = cleanBlocks(o.blocks);
     o.beats = cleanBeats(src.beats);
-    // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه قالب ریلز می‌گیرند
+    delete o.template;
+    // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه سه‌بخشی می‌شوند
     if (src.mode !== 'film' && src.mode !== 'beats') o.mode = o.blocks.some(b => b.x.trim()) ? 'film' : 'beats';
-    if (!src.template || !TEMPLATES.some(t => t.k === o.template)) o.template = o.mode === 'film' ? 'film' : 'reel';
-    if (o.mode === 'beats' && o.template === 'film') o.template = 'free';
-    if (o.mode === 'beats' && !o.beats.length) o.beats = beatsFor(o.template);
+    // بخش‌های خالیِ قالب‌های قبلی جایشان را به قلاب، بدنه، دعوت به اقدام می‌دهند
+    if (!o.beats.some(beatHas)) o.beats = simpleBeats();
     return o;
   }
   function cleanClient(c) {
@@ -315,17 +241,7 @@
   /* ---------- خروجی متنی ---------- */
   function beatsText(s) {
     const L = [s.title];
-    if (s.logline.trim()) L.push('ایده: ' + s.logline.trim());
-    if (s.goal.trim()) L.push('هدف: ' + s.goal.trim());
-    const tot = totalSec(s.beats);
-    if (tot) L.push('مدت: حدود ' + fmtSec(tot));
-    s.beats.forEach((b, i) => {
-      const sec = beatSec(b);
-      L.push('', fa(i + 1) + '. ' + b.name + (sec ? ' — ' + fmtSec(sec) : ''));
-      if (b.visual.trim()) L.push('🎬 تصویر: ' + b.visual.trim());
-      if (b.voice.trim()) L.push('🎙 گفتار: ' + b.voice.trim());
-      if (b.ost.trim()) L.push('🔤 متن روی صفحه: ' + b.ost.trim());
-    });
+    s.beats.forEach(b => { L.push('', '— ' + b.name + ' —', b.text.trim() || '…'); });
     if (s.cover.trim()) L.push('', '— کاور —', s.cover.trim());
     if (s.caption.trim()) L.push('', '— کپشن —', s.caption.trim());
     if (s.tags.trim()) L.push('', s.tags.trim());
@@ -535,7 +451,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { TEMPLATES, template, newBeat, beatsFor, beatHas, voiceSec, beatSec, totalSec, fmtSec, hasContent, checks, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
