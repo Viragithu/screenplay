@@ -117,11 +117,7 @@ function viewHome() {
     results.append(h('div', { class: 'card list' }, hits.length ? hits.map(s => scriptRow(s, true)) : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
   }
 
-  // سررسیدها: سناریوهای باز که تاریخ دارند
-  const dues = S.scripts.filter(s => s.due && isOpen(s) && C.daysUntil(s.due) <= 7).sort((a, b) => a.due.localeCompare(b.due));
-  if (dues.length) {
-    body.append(h('h2', null, 'نزدیک به موعد'), h('div', { class: 'card list' }, dues.slice(0, 6).map(s => scriptRow(s, true))));
-  }
+  body.append(weekPlan());
 
   body.append(h('h2', null, 'مشتری‌ها'));
   if (!S.clients.length) body.append(h('div', { class: 'empty' }, 'هنوز مشتری‌ای نداری.'));
@@ -145,6 +141,41 @@ function viewHome() {
   draw();
 }
 
+/* برنامه‌ی هفته: عقب‌افتاده‌ها، امروز و ۶ روز بعد؛ برای همه‌ی مشتری‌ها */
+function weekPlan() {
+  const box = h('div');
+  const t = C.parseJ(C.todayJ()), t0 = C.j2d(t.jy, t.jm, t.jd);
+  const dayStr = n => { const j = C.d2j(t0 + n); return C.jStr(j.jy, j.jm, j.jd); };
+  const end = dayStr(6), today = dayStr(0);
+  const withDue = S.scripts.filter(s => s.due && s.status !== 'done');
+  const late = withDue.filter(s => s.due < today && isOpen(s)).sort((a, b) => a.due.localeCompare(b.due));
+  const week = withDue.filter(s => s.due >= today && s.due <= end);
+  box.append(h('h2', null, 'برنامه‌ی این هفته'));
+  if (!late.length && !week.length) {
+    box.append(h('div', { class: 'card empty', style: { padding: '16px' } }, 'برای ۷ روز آینده چیزی برنامه‌ریزی نشده.', h('br'), h('span', { class: 'sm' }, 'از تقویم هر مشتری می‌تونی محتوا اضافه کنی.')));
+    return box;
+  }
+  const card = h('div', { class: 'card week' });
+  const group = (label, list, cls) => {
+    card.append(h('div', { class: 'wday ' + (cls || '') }, label));
+    list.forEach(s => {
+      const c = getClient(s.clientId);
+      card.append(h('div', { class: 'witem', onclick: () => go('#/s/' + s.id) },
+        h('span', { class: 'dot', style: { background: c ? c.color : '#94a3b8' } }),
+        h('div', { class: 'm' }, h('b', null, s.title), h('span', null, (c ? c.name + ' · ' : '') + s.kind + (cls === 'late' ? ' · ' + C.fmtJ(s.due) : ''))),
+        h('span', { class: 'pill ' + s.status }, statusLabel(s.status))));
+    });
+  };
+  if (late.length) group('عقب افتاده', late, 'late');
+  for (let n = 0; n < 7; n++) {
+    const ds = dayStr(n), list = week.filter(s => s.due === ds);
+    if (!list.length) continue;
+    const j = C.parseJ(ds), wd = C.WEEKDAYS[C.weekCol(j.jy, j.jm, j.jd)];
+    group((n === 0 ? 'امروز · ' : n === 1 ? 'فردا · ' : '') + wd + ' ' + C.fa(j.jd) + ' ' + C.MONTHS[j.jm - 1], list, n === 0 ? 'today' : '');
+  }
+  box.append(card);
+  return box;
+}
 function homeMenu() {
   sheet('منو', (b, close) => {
     b.append(menu([
@@ -173,6 +204,7 @@ function scriptRow(s, showClient) {
     showClient && c ? h('span', { class: 'dot', style: { background: c.color } }) : null,
     h('div', { class: 'm' }, h('b', null, s.title),
       h('div', { class: 'sub' }, showClient && c ? h('span', null, c.name + ' ·') : null, h('span', null, s.kind), ...statusPills(s),
+        s.checklist.length ? h('span', null, '· ☑ ' + C.fa(s.checklist.filter(x => x.done).length) + '/' + C.fa(s.checklist.length)) : null,
         h('span', null, '· ' + C.relTime(s.updated)), lines ? null : h('span', null, '· خالی'))),
     h('span', { class: 'chev' }, '‹'));
 }
@@ -279,6 +311,7 @@ function buildCalendar(app, c) {
   }
   app.append(grid);
   app.append(h('div', { class: 'legend' }, C.STATUS.map(x => h('span', null, h('i', { class: 'st-' + x.k }), x.label))));
+  app.append(h('button', { class: 'btn sec', style: { marginTop: '12px' }, onclick: () => reportSheet(c, m.jy, m.jm) }, '📊 گزارش ' + C.MONTHS[m.jm - 1] + ' برای ' + c.name));
   app.append(h('h2', null, 'محتواهای ' + C.MONTHS[m.jm - 1]));
   if (!items.length) { app.append(h('div', { class: 'empty' }, 'برای این ماه هنوز چیزی برنامه‌ریزی نشده.', h('br'), 'روی یه روز بزن تا محتوا اضافه کنی.')); return; }
   app.append(h('div', { class: 'card list' }, items.map(s => calRow(s))));
@@ -289,6 +322,20 @@ function calRow(s) {
     h('div', { class: 'cd' }, h('b', null, C.fa(p.jd)), h('span', null, C.WEEKDAYS[C.weekCol(p.jy, p.jm, p.jd)])),
     h('div', { class: 'm' }, h('b', null, s.title), h('div', { class: 'sub' }, h('span', null, s.kind), ...statusPills(s).slice(0, 1))),
     h('span', { class: 'chev' }, '‹'));
+}
+function reportSheet(c, jy, jm) {
+  const r = C.monthReport(S, c, jy, jm);
+  sheet('گزارش ' + C.MONTHS[jm - 1] + ' ' + C.fa(jy), (b) => {
+    const stat = (n, l) => h('div', null, h('b', null, C.fa(n)), h('span', null, l));
+    b.append(h('div', { class: 'rstats' }, stat(r.list.length, 'برنامه‌ریزی‌شده'), stat(r.done, 'منتشر شده'), stat(r.list.length - r.done, 'باقی‌مانده')));
+    b.append(h('pre', { class: 'rtext' }, r.text));
+    b.append(h('div', { class: 'btns' },
+      h('button', { class: 'btn', onclick: async () => {
+        if (navigator.share) { try { await navigator.share({ text: r.text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+        try { await navigator.clipboard.writeText(r.text); toast('گزارش کپی شد'); } catch (e) { toast('ارسال نشد'); }
+      } }, 'ارسال برای مشتری'),
+      h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(r.text); toast('گزارش کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی')));
+  });
 }
 function daySheet(c, ds) {
   const p = C.parseJ(ds);
@@ -474,7 +521,8 @@ function buildInfo(app) {
     field('نظر و اصلاحیه‌های مشتری', feedback),
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
     field('موعد تحویل / انتشار', datePicker(s.due, v => { s.due = v; touch(); })),
-    s.mode === 'film' ? field('ایده', logline) : null, field('یادداشت‌های ضبط', notes));
+    ...(s.mode === 'film' ? [field('ایده', logline)] : []), field('یادداشت‌های ضبط', notes));
+  app.append(checklistBox(s));
   if (s.mode === 'beats') {
     const voiceW = s.beats.reduce((a, b) => a + C.words(b.text), 0);
     app.append(h('div', { class: 'card' },
@@ -492,6 +540,30 @@ function buildInfo(app) {
     h('div', { class: 'kv' }, h('span', null, 'کلمه'), h('b', null, C.fa(st.words))),
     h('div', { class: 'kv' }, h('span', null, 'زمان تقریبی خواندن متن'), h('b', null, readTime(s.blocks))),
     h('div', { class: 'kv' }, h('span', null, 'آخرین تغییر'), h('b', null, C.relTime(s.updated)))));
+}
+/* چک‌لیست ضبط: لیست تیک‌دار وسایل و کارهای قبل از ضبط */
+const CHECK_SUG = ['نور', 'میکروفون', 'شارژ گوشی', 'حافظه‌ی خالی', 'لباس', 'لوکیشن', 'وسایل صحنه', 'سه‌پایه'];
+function checklistBox(s) {
+  const box = h('div', { class: 'field' });
+  const draw = () => {
+    box.innerHTML = '';
+    const done = s.checklist.filter(x => x.done).length;
+    box.append(h('label', null, 'چک‌لیست ضبط' + (s.checklist.length ? ' · ' + C.fa(done) + ' از ' + C.fa(s.checklist.length) : '')));
+    const list = h('div', { class: 'card ck' });
+    s.checklist.forEach(it => list.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
+      h('button', { class: 'ckbox', onclick: () => { it.done = !it.done; touch(); draw(); }, 'aria-label': it.done ? 'برداشتن تیک' : 'تیک' }, it.done ? '✓' : ''),
+      h('span', { onclick: () => { it.done = !it.done; touch(); draw(); } }, it.text),
+      h('button', { class: 'ckdel', onclick: () => { s.checklist = s.checklist.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×'))));
+    const inp = h('input', { placeholder: 'مورد تازه، مثلاً: رینگ لایت' });
+    const add = t => { t = t.trim(); if (!t || s.checklist.some(x => x.text === t)) return false; s.checklist.push({ id: C.uid(), text: t, done: false }); touch(); return true; };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (add(inp.value)) { draw(); box.querySelector('input').focus(); } } });
+    list.append(h('div', { class: 'ckadd' }, inp, h('button', { class: 'btn sm', onclick: () => { if (add(inp.value)) draw(); } }, 'افزودن')));
+    box.append(list);
+    const sug = CHECK_SUG.filter(x => !s.checklist.some(y => y.text === x));
+    if (sug.length) box.append(h('div', { class: 'chips', style: { marginTop: '6px' } }, sug.map(x => h('button', { class: 'chip', onclick: () => { add(x); draw(); } }, '+ ' + x))));
+  };
+  draw();
+  return box;
 }
 // گفتار فارسی حدود ۱۳۰ کلمه در دقیقه؛ فقط دیالوگ و متن‌های گفتنی حساب می‌شوند
 function readTime(blocks) {
