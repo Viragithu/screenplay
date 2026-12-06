@@ -128,7 +128,8 @@ function viewHome() {
   for (const c of S.clients) {
     const mine = S.scripts.filter(s => s.clientId === c.id);
     const open = mine.filter(isOpen).length, ready = mine.filter(s => s.status === 'ready').length;
-    const info = mine.length ? C.fa(mine.length) + ' سناریو' + (open ? ' · ' + C.fa(open) + ' در جریان' : '') + (ready ? ' · ' + C.fa(ready) + ' آماده‌ی ضبط' : '') : 'هنوز سناریویی ننوشته‌ای';
+    const nn = S.notes.filter(n => n.clientId === c.id).length;
+    const info = (mine.length ? C.fa(mine.length) + ' سناریو' + (open ? ' · ' + C.fa(open) + ' در جریان' : '') + (ready ? ' · ' + C.fa(ready) + ' آماده‌ی ضبط' : '') : 'هنوز سناریویی ننوشته‌ای') + (nn ? ' · ' + C.fa(nn) + ' یادداشت' : '');
     body.append(h('div', { class: 'card client', onclick: () => go('#/c/' + c.id) },
       h('div', { class: 'av', style: { background: c.color } }, initial(c.name)),
       h('div', { class: 'm' }, h('b', null, c.name), h('span', null, info)),
@@ -184,14 +185,13 @@ function editClient(c) {
     if (isNew) d.name = '';
     const name = h('input', { value: d.name, placeholder: 'مثلاً: کلینیک ناروین' });
     const handle = h('input', { value: d.handle, placeholder: '@page', dir: 'ltr', style: { textAlign: 'left' }, autocapitalize: 'off', autocorrect: 'off' });
-    const notes = autoGrow(h('textarea', { rows: 3, placeholder: 'لحن برند، مخاطب، کلمه‌های ممنوع، رنگ‌ها، شماره‌ی تماس…' }, d.notes));
     const colors = h('div', { class: 'colors' });
     const drawColors = () => { colors.innerHTML = ''; C.COLORS.forEach(col => colors.append(h('button', { class: col === d.color ? 'on' : '', style: { background: col }, onclick: () => { d.color = col; drawColors(); }, 'aria-label': 'رنگ' }))); };
     drawColors();
-    b.append(field('نام', name), field('آیدی پیج', handle), field('رنگ', colors), field('یادداشت درباره‌ی این مشتری', notes));
+    b.append(field('نام', name), field('آیدی پیج', handle), field('رنگ', colors));
     b.append(h('button', { class: 'btn', onclick: () => {
       if (!name.value.trim()) { name.focus(); return; }
-      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), notes: notes.value, updated: Date.now() });
+      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), updated: Date.now() });
       if (isNew) S.clients.push(d); else Object.assign(c, d);
       save(); close(); route();
     } }, isNew ? 'افزودن' : 'ذخیره'));
@@ -206,11 +206,12 @@ function deleteClient(c) {
   sheet('حذف «' + c.name + '»؟', (b, close) => {
     b.append(h('p', null, mine.length ? C.fa(mine.length) + ' سناریوی این مشتری چه شود؟' : 'این مشتری سناریویی ندارد.'));
     const doDel = withScripts => {
-      const snapC = S.clients.slice(), snapS = S.scripts.slice(), moved = mine.map(s => [s, s.clientId]);
+      const snapC = S.clients.slice(), snapS = S.scripts.slice(), snapN = S.notes.slice(), moved = mine.map(s => [s, s.clientId]);
       S.clients = S.clients.filter(x => x !== c);
+      S.notes = S.notes.filter(n => n.clientId !== c.id);
       if (withScripts) S.scripts = S.scripts.filter(s => s.clientId !== c.id); else mine.forEach(s => { s.clientId = ''; });
       save(); close(); go('#/');
-      toast('«' + c.name + '» حذف شد', () => { S.clients = snapC; S.scripts = snapS; moved.forEach(([s, id]) => { s.clientId = id; }); save(); route(); });
+      toast('«' + c.name + '» حذف شد', () => { S.clients = snapC; S.scripts = snapS; S.notes = snapN; moved.forEach(([s, id]) => { s.clientId = id; }); save(); route(); });
     };
     if (mine.length) b.append(h('div', { class: 'btns' }, h('button', { class: 'btn sec', onclick: () => doDel(false) }, 'نگه دار (بدون مشتری)'), h('button', { class: 'btn red', onclick: () => doDel(true) }, 'آن‌ها هم حذف شوند')));
     else b.append(h('button', { class: 'btn red', onclick: () => doDel(true) }, 'حذف'));
@@ -218,17 +219,24 @@ function deleteClient(c) {
 }
 
 /* ================= صفحه‌ی مشتری: سناریوها ================= */
-const filt = {};
+const filt = {}, clientTab = {};
 function viewClient(id) {
   const c = id === 'none' ? null : getClient(id);
   const app = $('#app'); app.innerHTML = '';
   app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'),
     c ? h('div', { class: 'av', style: { background: c.color, width: '36px', height: '36px', fontSize: '16px', borderRadius: '11px' } }, initial(c.name)) : null,
     h('h1', null, c ? c.name : 'بدون مشتری'), c ? ib('edit', () => editClient(c), 'ویرایش مشتری') : null));
-  if (c && (c.handle || c.notes)) {
-    app.append(h('div', { class: 'note', onclick: () => editClient(c) }, c.handle ? h('div', { dir: 'ltr', style: { textAlign: 'right', fontWeight: 700 } }, c.handle) : null, c.notes || null));
-  }
+  if (c && c.handle) app.append(h('div', { class: 'handle', dir: 'ltr' }, c.handle));
   const mine = S.scripts.filter(s => s.clientId === (c ? c.id : '')).sort((a, b) => b.updated - a.updated);
+  if (c) {
+    const nNotes = S.notes.filter(n => n.clientId === c.id).length;
+    const t = clientTab[id] || 'scripts';
+    const seg = h('div', { class: 'seg' },
+      h('button', { class: t === 'scripts' ? 'on' : '', onclick: () => { clientTab[id] = 'scripts'; viewClient(id); } }, 'سناریوها ' + C.fa(mine.length)),
+      h('button', { class: t === 'notes' ? 'on' : '', onclick: () => { clientTab[id] = 'notes'; viewClient(id); } }, 'یادداشت‌ها ' + C.fa(nNotes)));
+    app.append(seg);
+    if (t === 'notes') { buildNotes(app, c); return; }
+  }
   const f = filt[id] || 'all';
   const chips = h('div', { class: 'chips' });
   const opts = [['all', 'همه', mine.length]].concat(C.STATUS.map(x => [x.k, x.label, mine.filter(s => s.status === x.k).length]));
@@ -241,6 +249,40 @@ function viewClient(id) {
   const shown = f === 'all' ? mine : mine.filter(s => s.status === f);
   app.append(shown.length ? h('div', { class: 'card list' }, shown.map(s => scriptRow(s, false)))
     : h('div', { class: 'empty' }, mine.length ? 'سناریویی با این وضعیت نیست.' : 'هنوز سناریویی برای ' + (c ? c.name : 'این بخش') + ' ننوشته‌ای.'));
+}
+/* ---------- یادداشت‌ها: هر کدام یک کارت جدا ---------- */
+function buildNotes(app, c) {
+  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => noteSheet(c, null) }, '+ یادداشت تازه'));
+  const list = S.notes.filter(n => n.clientId === c.id).sort((a, b) => b.created - a.created);
+  if (!list.length) { app.append(h('div', { class: 'empty' }, 'هنوز یادداشتی برای ' + c.name + ' ننوشته‌ای.', h('br'), 'ایده‌ها، حرف‌های جلسه، لحن برند، کارهایی که باید یادت بمونه…')); return; }
+  list.forEach(n => app.append(h('div', { class: 'ncard', onclick: () => noteSheet(c, n) },
+    h('div', { class: 'ndate' }, noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '')),
+    h('div', { class: 'ntext' }, n.text))));
+}
+function noteDate(ts) {
+  const d = new Date(ts), hm = C.fa(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
+  return C.fmtJ(C.todayJ(ts)) + ' · ساعت ' + hm;
+}
+function noteSheet(c, n) {
+  sheet(n ? 'یادداشت' : 'یادداشت تازه', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…' }, n ? n.text : ''));
+    const saveIt = () => {
+      const t = ta.value.trim();
+      if (!t) { ta.focus(); return; }
+      if (n) { if (t !== n.text) { n.text = t; n.updated = Date.now(); } }
+      else S.notes.push(C.newNote(c.id, t));
+      save(); close(); viewClient(c.id); toast(n ? 'ذخیره شد' : 'یادداشت جدا ذخیره شد');
+    };
+    b.append(ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: saveIt }, 'ذخیره'));
+    if (n) {
+      b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
+        h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(n.text); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
+        h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+          const i = S.notes.indexOf(n); S.notes.splice(i, 1); save(); close(); viewClient(c.id);
+          toast('یادداشت حذف شد', () => { S.notes.splice(i, 0, n); save(); viewClient(c.id); });
+        } }, 'حذف')));
+    } else setTimeout(() => ta.focus(), 250);
+  });
 }
 function newScriptSheet(clientId) {
   sheet('سناریوی تازه', (b, close) => {

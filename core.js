@@ -75,7 +75,7 @@
   }
   const SEED = ['ویرا', 'زیگورات', 'دکتر مهسا صالحی', 'کلینیک ناروین'];
   function newState() {
-    return { v: 1, clients: SEED.map((n, i) => newClient(n, COLORS[i])), scripts: [], settings: { fs: 17 } };
+    return { v: 1, clients: SEED.map((n, i) => newClient(n, COLORS[i])), scripts: [], notes: [], settings: { fs: 17 } };
   }
   function cleanBlocks(bs) {
     const out = (Array.isArray(bs) ? bs : []).filter(b => b && typeof b === 'object')
@@ -105,13 +105,30 @@
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
+  /* ---------- یادداشت‌های هر مشتری؛ هر یادداشت جدا ذخیره می‌شود ---------- */
+  function newNote(clientId, text) { const now = Date.now(); return { id: uid(), clientId: clientId || '', text: text || '', created: now, updated: now }; }
+  function cleanNote(n) {
+    const o = Object.assign(newNote(), n && typeof n === 'object' ? n : {});
+    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text);
+    o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
+    return o;
+  }
   function migrate(st) {
     const fresh = !(st && typeof st === 'object');
-    const s = Object.assign(fresh ? newState() : { v: 1, clients: [], scripts: [], settings: {} }, fresh ? {} : st);
+    const s = Object.assign(fresh ? newState() : { v: 1, clients: [], scripts: [], notes: [], settings: {} }, fresh ? {} : st);
     s.clients = (Array.isArray(s.clients) ? s.clients : []).map(cleanClient);
     s.scripts = (Array.isArray(s.scripts) ? s.scripts : []).map(cleanScript);
+    s.notes = (Array.isArray(s.notes) ? s.notes : []).map(cleanNote).filter(n => n.text.trim());
+    // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
+    for (const c of s.clients) {
+      if (!c.notes.trim()) continue;
+      const id = 'n-' + c.id;
+      if (!s.notes.some(n => n.id === id)) s.notes.push({ id, clientId: c.id, text: c.notes.trim(), created: c.updated, updated: c.updated });
+      c.notes = '';
+    }
     const ids = new Set(s.clients.map(c => c.id));
     for (const sc of s.scripts) if (sc.clientId && !ids.has(sc.clientId)) sc.clientId = '';
+    s.notes = s.notes.filter(n => ids.has(n.clientId));
     s.settings = Object.assign({ fs: 17 }, s.settings || {});
     s.v = 1;
     return s;
@@ -123,6 +140,10 @@
     for (const c of m.clients) {
       const i = st.clients.findIndex(x => x.id === c.id);
       if (i < 0) st.clients.push(c); else if (c.updated > st.clients[i].updated) st.clients[i] = c;
+    }
+    for (const n of m.notes) {
+      const i = st.notes.findIndex(x => x.id === n.id);
+      if (i < 0) st.notes.push(n); else if (n.updated > st.notes[i].updated) st.notes[i] = n;
     }
     const inc = m.scripts;
     for (const s of inc) {
@@ -451,7 +472,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
