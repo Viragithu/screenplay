@@ -59,7 +59,7 @@ function sheet(title, build) {
   return close;
 }
 const menu = items => h('div', { class: 'menu' }, items.filter(Boolean).map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: fn }, h('i', null, ic), label)));
-const field = (label, input, extra) => h('div', { class: 'field' }, h('label', null, label), input, extra);
+const field = (label, input, ...extra) => h('div', { class: 'field' }, h('label', null, label), input, ...extra);
 function autoGrow(ta) { const f = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 3) + 'px'; }; ta.addEventListener('input', f); requestAnimationFrame(f); return ta; }
 
 const getScript = id => S.scripts.find(s => s.id === id);
@@ -188,10 +188,12 @@ function editClient(c) {
     const colors = h('div', { class: 'colors' });
     const drawColors = () => { colors.innerHTML = ''; C.COLORS.forEach(col => colors.append(h('button', { class: col === d.color ? 'on' : '', style: { background: col }, onclick: () => { d.color = col; drawColors(); }, 'aria-label': 'رنگ' }))); };
     drawColors();
-    b.append(field('نام', name), field('آیدی پیج', handle), field('رنگ', colors));
+    const tagsIn = autoGrow(h('textarea', { rows: 3, placeholder: '#هشتگ_اصلی #هشتگ_دوم\n#دسته_دوم_هشتگ‌ها', dir: 'auto' }, d.tags || ''));
+    b.append(field('نام', name), field('آیدی پیج', handle), field('رنگ', colors),
+      field('هشتگ‌های همیشگی', tagsIn, h('div', { class: 'count', style: { textAlign: 'right' } }, 'هر خط یه دسته‌ست؛ توی کپشن هر سناریو با یه لمس اضافه می‌شه.')));
     b.append(h('button', { class: 'btn', onclick: () => {
       if (!name.value.trim()) { name.focus(); return; }
-      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), updated: Date.now() });
+      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), tags: tagsIn.value.trim(), updated: Date.now() });
       if (isNew) S.clients.push(d); else Object.assign(c, d);
       save(); close(); route();
     } }, isNew ? 'افزودن' : 'ذخیره'));
@@ -370,11 +372,12 @@ function drawEditorPage() {
   undoB.id = 'undoB'; redoB.id = 'redoB';
   app.append(h('div', { class: 'bar' }, ib('back', () => back(c ? '#/c/' + c.id : '#/'), 'برگشت'),
     h('button', { class: 'ttl', onclick: () => setTab('info') }, s.title),
-    tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null, ib('more', editorMenu, 'منو')));
+    tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null,
+    tab === 'script' ? ib('🎤', teleprompter, 'تله‌پرامپتر') : null, ib('more', editorMenu, 'منو')));
   const seg = h('div', { class: 'seg' });
   [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
-  if (tab === 'script') { if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
+  if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
   else buildInfo(app);
 }
@@ -434,7 +437,15 @@ function buildCaption(app) {
     try { await navigator.clipboard.writeText(text); toast(what + ' کپی شد'); }
     catch (e) { toast('کپی نشد؛ متن را انتخاب و کپی کن.'); }
   };
-  app.append(field('کاور', cover), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc),
+  // دسته‌های هشتگ همیشگیِ مشتری
+  const cl = getClient(s.clientId), groups = cl ? C.tagGroups(cl.tags) : [];
+  const quick = groups.length ? h('div', { class: 'chips', style: { marginTop: '6px' } }, groups.map(g => h('button', { class: 'chip', onclick: () => {
+    const nv = C.addTags(tags.value, g);
+    if (nv === tags.value) { toast('این هشتگ‌ها از قبل هست'); return; }
+    tags.value = nv; s.tags = nv; tags.dispatchEvent(new Event('input')); toast('هشتگ‌ها اضافه شد');
+  } }, '+ ' + (g.length > 32 ? g.slice(0, 32) + '…' : g))))
+    : cl ? h('div', { class: 'count', style: { textAlign: 'right' } }, h('a', { href: '#', onclick: e => { e.preventDefault(); editClient(cl); } }, 'هشتگ‌های همیشگی ' + cl.name + ' رو یه بار ذخیره کن'), ' تا اینجا با یه لمس اضافه بشن.') : null;
+  app.append(field('کاور', cover), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => copy(s.caption.trim() + (s.tags.trim() ? '\n\n' + s.tags.trim() : ''), 'کپشن و هشتگ') }, 'کپی کپشن + هشتگ'),
       h('button', { class: 'btn sec', onclick: () => copy(s.tags.trim(), 'هشتگ‌ها') }, 'فقط هشتگ')));
@@ -454,10 +465,13 @@ function buildInfo(app) {
   };
   const logline = autoGrow(h('textarea', { rows: 2, placeholder: 'ایده یا هدف این محتوا در یکی دو جمله' }, s.logline));
   logline.addEventListener('input', () => { s.logline = logline.value; touch(); });
+  const feedback = autoGrow(h('textarea', { rows: 2, placeholder: 'هر چی مشتری گفت عوض بشه، اینجا بنویس تا موقع اصلاح جلوی چشمت باشه' }, s.feedback));
+  feedback.addEventListener('input', () => { s.feedback = feedback.value; touch(); });
   const notes = autoGrow(h('textarea', { rows: 3, placeholder: 'لوکیشن، وسایل لازم، لباس، موزیک، نکته‌های ضبط…' }, s.notes));
   notes.addEventListener('input', () => { s.notes = notes.value; touch(); });
   app.append(field('عنوان', title), field('مشتری', client),
     field('وضعیت', chipRow(C.STATUS.map(x => [x.k, x.label]), () => s.status, v => { s.status = v; })),
+    field('نظر و اصلاحیه‌های مشتری', feedback),
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
     field('موعد تحویل / انتشار', datePicker(s.due, v => { s.due = v; touch(); })),
     s.mode === 'film' ? field('ایده', logline) : null, field('یادداشت‌های ضبط', notes));
@@ -521,6 +535,8 @@ function editorMenu() {
   sheet(cur.title, (b, close) => {
     const film = cur.mode === 'film';
     b.append(menu([
+      ['🎤', 'متن‌خوان موقع ضبط (تله‌پرامپتر)', () => { close(); teleprompter(); }],
+      ['📤', 'ارسال برای تأیید مشتری', () => { close(); sendForReview(); }],
       ['📄', 'خروجی PDF', () => { close(); exportPdf(); }],
       ['📝', 'خروجی متنی (ارسال در تلگرام و…)', () => { close(); exportText(); }],
       film ? ['📋', 'برگرد به قلاب، بدنه، دعوت به اقدام', () => { close(); toggleFilm(); }]
@@ -533,6 +549,72 @@ function editorMenu() {
     if (film) b.append(h('div', { class: 'mut sm' }, h('b', null, 'راهنما: '),
       'با Enter خط بعدی خودش نوع درست را می‌گیرد (شخصیت ← دیالوگ ← شخصیت). روی خط خالی Enter بزنی، نوعش عوض می‌شود. «(» در اول دیالوگ، آن را حالت می‌کند. نوع هر خط را با دکمه‌های پایین هم می‌شود عوض کرد.'));
   });
+}
+/* ---------- ارسال برای تأیید مشتری ---------- */
+async function sendForReview() {
+  commit();
+  const s = cur, text = C.toText(s);
+  let sent = false;
+  if (navigator.share) {
+    try { await navigator.share({ text }); sent = true; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  if (!sent) {
+    try { await navigator.clipboard.writeText(text); sent = true; toast('متن کپی شد؛ توی تلگرام یا واتس‌اپ بچسبون.'); } catch (e) { toast('ارسال نشد'); return; }
+  }
+  if (s.status === 'idea' || s.status === 'write') {
+    s.status = 'review'; touch();
+    if (tab === 'info') drawEditorPage();
+    setTimeout(() => toast('وضعیت: منتظر تأیید'), sent && !navigator.share ? 2600 : 0);
+  }
+}
+function feedbackBox(app) {
+  if (!cur.feedback.trim()) return;
+  app.append(h('div', { class: 'fbox', onclick: () => setTab('info') }, h('b', null, 'نظر مشتری'), h('div', null, cur.feedback.trim())));
+}
+
+/* ---------- تله‌پرامپتر: متن درشت که خودش بالا می‌رود ---------- */
+function teleprompter() {
+  commit();
+  const lines = C.promptLines(cur);
+  if (!lines.length) { toast('اول متن سناریو رو بنویس.'); return; }
+  if (document.activeElement) document.activeElement.blur();
+  const st = S.settings;
+  let speed = st.tpSpeed || 3, size = st.tpSize || 34, mirror = false, playing = false, raf = 0, last = 0, acc = 0, lock = null;
+  const sc = h('div', { class: 'tps' }, lines.map(l => h('p', { class: l.k }, l.x)));
+  const playB = h('button', { class: 'play', 'aria-label': 'پخش' }, '▶');
+  const spLab = h('span', null, C.fa(speed)), szLab = h('span', null, C.fa(size));
+  const ov = h('div', { class: 'tp' }, sc, h('div', { class: 'tpm' }),
+    h('div', { class: 'tpt' },
+      h('button', { onclick: () => closeTp(), 'aria-label': 'بستن' }, '✕ بستن'),
+      h('button', { onclick: () => { mirror = !mirror; sc.classList.toggle('mirror', mirror); }, 'aria-label': 'آینه' }, '⇋ آینه')),
+    h('div', { class: 'tpc' },
+      h('div', { class: 'grp' }, h('button', { onclick: () => setSpeed(-1) }, '−'), h('div', { class: 'lab' }, 'سرعت', spLab), h('button', { onclick: () => setSpeed(1) }, '+')),
+      playB,
+      h('div', { class: 'grp' }, h('button', { onclick: () => setSize(-4), dir: 'ltr' }, 'A−'), h('div', { class: 'lab' }, 'اندازه', szLab), h('button', { onclick: () => setSize(4), dir: 'ltr' }, 'A+'))));
+  const setSpeed = d => { speed = Math.min(10, Math.max(1, speed + d)); spLab.textContent = C.fa(speed); };
+  const setSize = d => { size = Math.min(72, Math.max(20, size + d)); szLab.textContent = C.fa(size); sc.style.fontSize = size + 'px'; };
+  sc.style.fontSize = size + 'px';
+  const step = t => {
+    if (!playing) return;
+    const dt = last ? Math.min(100, t - last) : 0; last = t;
+    acc += speed * 14 * dt / 1000; // پیکسل در ثانیه
+    if (acc >= 1) { const n = Math.floor(acc); acc -= n; sc.scrollTop += n; }
+    if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) { setPlay(false); return; }
+    raf = requestAnimationFrame(step);
+  };
+  const setPlay = on => {
+    playing = on; playB.textContent = on ? '⏸' : '▶'; last = 0;
+    cancelAnimationFrame(raf); if (on) raf = requestAnimationFrame(step);
+  };
+  playB.addEventListener('click', () => setPlay(!playing));
+  sc.addEventListener('click', () => setPlay(!playing));
+  // صفحه موقع ضبط خاموش نشود
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {});
+  function closeTp() {
+    setPlay(false); if (lock) lock.release().catch(() => {});
+    st.tpSpeed = speed; st.tpSize = size; save(); ov.remove();
+  }
+  document.body.append(ov);
 }
 function fontSheet() {
   sheet('اندازه‌ی نوشته', (b) => {

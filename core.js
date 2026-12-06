@@ -18,14 +18,14 @@
   const toEnDigits = s => String(s).replace(/[۰-۹]/g, d => FA.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 
   const STATUS = [
-    { k: 'idea', label: 'ایده' }, { k: 'write', label: 'در حال نوشتن' }, { k: 'ready', label: 'آماده‌ی ضبط' },
+    { k: 'idea', label: 'ایده' }, { k: 'write', label: 'در حال نوشتن' }, { k: 'review', label: 'منتظر تأیید' }, { k: 'ready', label: 'آماده‌ی ضبط' },
     { k: 'shot', label: 'ضبط شد' }, { k: 'done', label: 'منتشر شد' },
   ];
   const KINDS = ['ریلز', 'پست', 'استوری', 'یوتیوب', 'تبلیغ', 'سایر'];
   const COLORS = ['#0f766e', '#7c3aed', '#db2777', '#ea580c', '#2563eb', '#65a30d', '#0891b2', '#b45309'];
   function newClient(name, color) {
     const now = Date.now();
-    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', created: now, updated: now };
+    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', tags: '', created: now, updated: now };
   }
   /* ---------- سناریوی ساده: قلاب، بدنه، دعوت به اقدام ---------- */
   const PARTS = [
@@ -38,7 +38,7 @@
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
-      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', created: now, updated: now,
+      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
   const beatHas = b => !!b.text.trim();
@@ -85,7 +85,9 @@
   function cleanScript(s) {
     const src = s && typeof s === 'object' ? s : {};
     const o = Object.assign(newScript(), src);
-    for (const k of ['clientId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags']) o[k] = String(o[k] == null ? '' : o[k]);
+    for (const k of ['clientId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
+    o.checklist = (Array.isArray(src.checklist) ? src.checklist : []).filter(x => x && typeof x === 'object' && String(x.text || '').trim())
+      .map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done }));
     if (!o.title.trim()) o.title = 'سناریوی بی‌نام';
     if (!STATUS.some(x => x.k === o.status)) o.status = 'idea';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
@@ -100,7 +102,7 @@
   }
   function cleanClient(c) {
     const o = Object.assign(newClient(), c && typeof c === 'object' ? c : {});
-    for (const k of ['name', 'handle', 'color', 'notes']) o[k] = String(o[k] == null ? '' : o[k]);
+    for (const k of ['name', 'handle', 'color', 'notes', 'tags']) o[k] = String(o[k] == null ? '' : o[k]);
     if (!o.name.trim()) o.name = 'بی‌نام';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
@@ -462,6 +464,48 @@
   const jStr = (jy, jm, jd) => jy + '-' + pad(jm) + '-' + pad(jd);
   function addMonth(jy, jm, d) { const t = jy * 12 + (jm - 1) + d; return { jy: Math.floor(t / 12), jm: (t % 12) + 1 }; }
 
+  /* ---------- تله‌پرامپتر: متنی که موقع ضبط خوانده می‌شود ---------- */
+  function promptLines(s) {
+    const out = [];
+    if (s.mode === 'beats') {
+      for (const b of s.beats) {
+        if (!b.text.trim()) continue;
+        out.push({ k: 'head', x: b.name });
+        b.text.split('\n').map(x => x.trim()).filter(Boolean).forEach(x => out.push({ k: /^(تصویر|متن روی صفحه)\s*:/.test(x) ? 'dim' : 'line', x }));
+      }
+    } else {
+      for (const b of s.blocks) {
+        const x = b.x.trim(); if (!x) continue;
+        if (b.t === 'char') out.push({ k: 'head', x });
+        else if (b.t === 'dlg') out.push({ k: 'line', x });
+        else out.push({ k: 'dim', x });
+      }
+    }
+    return out;
+  }
+  /* هشتگ‌های همیشگی مشتری: هر خط یک دسته */
+  const tagGroups = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
+  function addTags(cur, group) {
+    const have = new Set((cur.match(/#[^\s#]+/g) || []));
+    const add = (group.match(/#[^\s#]+/g) || []).filter(x => !have.has(x));
+    if (!add.length) return cur;
+    return (cur.trim() ? cur.trim() + ' ' : '') + add.join(' ');
+  }
+  /* گزارش ماهانه‌ی یک مشتری */
+  function monthReport(st, c, jy, jm) {
+    const pre = jy + '-' + pad(jm) + '-';
+    const list = st.scripts.filter(x => x.clientId === c.id && x.due.startsWith(pre)).sort((a, b) => a.due.localeCompare(b.due));
+    const count = k => list.filter(x => x.status === k).length;
+    const L = ['گزارش ' + MONTHS[jm - 1] + ' ' + fa(jy) + ' — ' + c.name, ''];
+    L.push('محتوای برنامه‌ریزی‌شده: ' + fa(list.length));
+    for (const x of STATUS) { const n = count(x.k); if (n) L.push(x.label + ': ' + fa(n)); }
+    if (list.length) {
+      L.push('', 'فهرست:');
+      list.forEach((x, i) => L.push(fa(i + 1) + '. ' + fa(+x.due.slice(8)) + ' ' + MONTHS[jm - 1] + ' — ' + x.title + ' (' + x.kind + ') — ' + (STATUS.find(y => y.k === x.status) || STATUS[0]).label));
+    }
+    return { list, text: L.join('\n') + '\n', done: count('done') };
+  }
+
   /* ---------- تاریخ نسبی ---------- */
   function relTime(ts, now) {
     now = now || Date.now();
@@ -479,7 +523,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
