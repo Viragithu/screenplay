@@ -72,6 +72,19 @@ h2{font-size:14.5px;margin:16px 4px 8px;color:var(--mut);font-weight:700}
 .ncard{background:var(--card);border-radius:16px;padding:11px 14px 12px;margin-bottom:10px;box-shadow:var(--sh);border:1px solid var(--line);border-right:4px solid var(--acc);cursor:pointer}
 .ndate{font-size:12.5px;color:var(--mut);margin-bottom:4px}
 .ntext{white-space:pre-wrap;font-size:15.5px;line-height:1.85;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
+.calnav{display:flex;align-items:center;gap:8px;margin-bottom:8px}.calnav b{flex:1;text-align:center;font-size:17px}.calnav .ib{font-size:22px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:var(--sh)}
+.cal .wd{text-align:center;font-size:12px;color:var(--mut);font-weight:700;padding-bottom:2px}
+.cal .day{border:0;background:var(--bg);border-radius:10px;min-height:54px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.cal .day.off{background:none}.cal .day.fri .dn{color:var(--bad)}
+.cal .day.today{outline:2px solid var(--acc);background:var(--hl)}
+.cal .dn{font-size:14px;font-weight:700;line-height:1.2}
+.cal .bars{display:flex;flex-direction:column;gap:2px;width:78%}.cal .bars i{display:block;height:5px;border-radius:3px}
+.cal .more{font-size:10.5px;color:var(--mut);line-height:1}
+.st-idea{background:#6366f1}.st-write{background:#f59e0b}.st-ready{background:#16a34a}.st-shot{background:#0ea5e9}.st-done{background:#94a3b8}
+.cal .bars i.late{box-shadow:0 0 0 1.5px #dc2626}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--mut);margin:8px 4px 0}.legend span{display:flex;align-items:center;gap:4px}.legend i{width:12px;height:5px;border-radius:3px;display:inline-block}
+.cd{flex:none;width:52px;text-align:center;background:var(--hl);border-radius:10px;padding:3px 0;line-height:1.3}.cd b{display:block;font-size:17px}.cd span{font-size:11px;color:var(--mut)}
 .total{background:var(--hl);border-radius:14px;padding:10px 14px;font-size:14.5px;font-weight:700;margin-bottom:12px;color:var(--acc2)}
 @media(prefers-color-scheme:dark){.total{color:var(--acc)}}
 .beat{background:var(--card);border-radius:18px;padding:13px 14px 12px;margin-bottom:12px;box-shadow:var(--sh);border:1px solid var(--line)}

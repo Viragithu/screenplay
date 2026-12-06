@@ -231,11 +231,10 @@ function viewClient(id) {
   if (c) {
     const nNotes = S.notes.filter(n => n.clientId === c.id).length;
     const t = clientTab[id] || 'scripts';
-    const seg = h('div', { class: 'seg' },
-      h('button', { class: t === 'scripts' ? 'on' : '', onclick: () => { clientTab[id] = 'scripts'; viewClient(id); } }, 'سناریوها ' + C.fa(mine.length)),
-      h('button', { class: t === 'notes' ? 'on' : '', onclick: () => { clientTab[id] = 'notes'; viewClient(id); } }, 'یادداشت‌ها ' + C.fa(nNotes)));
-    app.append(seg);
+    const tabB = (k, label) => h('button', { class: t === k ? 'on' : '', onclick: () => { clientTab[id] = k; viewClient(id); } }, label);
+    app.append(h('div', { class: 'seg' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes))));
     if (t === 'notes') { buildNotes(app, c); return; }
+    if (t === 'cal') { buildCalendar(app, c); return; }
   }
   const f = filt[id] || 'all';
   const chips = h('div', { class: 'chips' });
@@ -250,6 +249,55 @@ function viewClient(id) {
   app.append(shown.length ? h('div', { class: 'card list' }, shown.map(s => scriptRow(s, false)))
     : h('div', { class: 'empty' }, mine.length ? 'سناریویی با این وضعیت نیست.' : 'هنوز سناریویی برای ' + (c ? c.name : 'این بخش') + ' ننوشته‌ای.'));
 }
+/* ---------- تقویم محتوایی هر مشتری (بر اساس موعد سناریوها) ---------- */
+const calMonth = {};
+function buildCalendar(app, c) {
+  const today = C.todayJ(), tj = C.parseJ(today);
+  const m = calMonth[c.id] || (calMonth[c.id] = { jy: tj.jy, jm: tj.jm });
+  const prefix = m.jy + '-' + String(m.jm).padStart(2, '0') + '-';
+  const items = S.scripts.filter(s => s.clientId === c.id && s.due.startsWith(prefix)).sort((a, b) => a.due.localeCompare(b.due) || a.created - b.created);
+  const byDay = {};
+  items.forEach(s => { const d = +s.due.slice(8); (byDay[d] = byDay[d] || []).push(s); });
+  const move = d => { Object.assign(m, C.addMonth(m.jy, m.jm, d)); viewClient(c.id); };
+  app.append(h('div', { class: 'calnav' },
+    h('button', { class: 'ib', onclick: () => move(-1), 'aria-label': 'ماه قبل' }, '›'),
+    h('b', null, C.MONTHS[m.jm - 1] + ' ' + C.fa(m.jy)),
+    (m.jy !== tj.jy || m.jm !== tj.jm) ? h('button', { class: 'chip', onclick: () => { m.jy = tj.jy; m.jm = tj.jm; viewClient(c.id); } }, 'امروز') : null,
+    h('button', { class: 'ib', onclick: () => move(1), 'aria-label': 'ماه بعد' }, '‹')));
+  const g = C.monthGrid(m.jy, m.jm);
+  const grid = h('div', { class: 'cal' });
+  ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].forEach(w => grid.append(h('div', { class: 'wd' }, w)));
+  for (let i = 0; i < g.start; i++) grid.append(h('div', { class: 'day off' }));
+  for (let d = 1; d <= g.days; d++) {
+    const ds = C.jStr(m.jy, m.jm, d), list = byDay[d] || [];
+    grid.append(h('button', { class: 'day' + (ds === today ? ' today' : '') + ((g.start + d - 1) % 7 === 6 ? ' fri' : ''), onclick: () => daySheet(c, ds) },
+      h('span', { class: 'dn' }, C.fa(d)),
+      h('span', { class: 'bars' }, list.slice(0, 3).map(s => h('i', { class: 'st-' + s.status + (s.due < today && isOpen(s) ? ' late' : '') }))),
+      list.length > 3 ? h('span', { class: 'more' }, '+' + C.fa(list.length - 3)) : null));
+  }
+  app.append(grid);
+  app.append(h('div', { class: 'legend' }, C.STATUS.map(x => h('span', null, h('i', { class: 'st-' + x.k }), x.label))));
+  app.append(h('h2', null, 'محتواهای ' + C.MONTHS[m.jm - 1]));
+  if (!items.length) { app.append(h('div', { class: 'empty' }, 'برای این ماه هنوز چیزی برنامه‌ریزی نشده.', h('br'), 'روی یه روز بزن تا محتوا اضافه کنی.')); return; }
+  app.append(h('div', { class: 'card list' }, items.map(s => calRow(s))));
+}
+function calRow(s) {
+  const p = C.parseJ(s.due);
+  return h('div', { class: 'it', onclick: () => go('#/s/' + s.id) },
+    h('div', { class: 'cd' }, h('b', null, C.fa(p.jd)), h('span', null, C.WEEKDAYS[C.weekCol(p.jy, p.jm, p.jd)])),
+    h('div', { class: 'm' }, h('b', null, s.title), h('div', { class: 'sub' }, h('span', null, s.kind), ...statusPills(s).slice(0, 1))),
+    h('span', { class: 'chev' }, '‹'));
+}
+function daySheet(c, ds) {
+  const p = C.parseJ(ds);
+  sheet(C.WEEKDAYS[C.weekCol(p.jy, p.jm, p.jd)] + ' ' + C.fa(p.jd) + ' ' + C.MONTHS[p.jm - 1], (b, close) => {
+    const list = S.scripts.filter(s => s.clientId === c.id && s.due === ds);
+    if (list.length) b.append(h('div', { class: 'card list' }, list.map(s => { const r = calRow(s); r.addEventListener('click', close); return r; })));
+    else b.append(h('div', { class: 'empty', style: { padding: '14px' } }, 'برای این روز چیزی برنامه‌ریزی نشده.'));
+    b.append(h('button', { class: 'btn', onclick: () => { close(); setTimeout(() => newScriptSheet(c.id, ds), 230); } }, '+ محتوای تازه برای این روز'));
+  });
+}
+
 /* ---------- یادداشت‌ها: هر کدام یک کارت جدا ---------- */
 function buildNotes(app, c) {
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => noteSheet(c, null) }, '+ یادداشت تازه'));
@@ -284,8 +332,8 @@ function noteSheet(c, n) {
     } else setTimeout(() => ta.focus(), 250);
   });
 }
-function newScriptSheet(clientId) {
-  sheet('سناریوی تازه', (b, close) => {
+function newScriptSheet(clientId, due) {
+  sheet(due ? 'محتوای تازه · ' + C.fmtJ(due) : 'سناریوی تازه', (b, close) => {
     const title = h('input', { placeholder: 'موضوع، مثلاً: ریلز معرفی خدمات لیزر' });
     let kind = 'ریلز';
     const kinds = h('div', { class: 'chips' });
@@ -293,8 +341,10 @@ function newScriptSheet(clientId) {
     drawK();
     const create = () => {
       const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId);
-      s.kind = kind; s.status = 'write'; s.author = S.settings.author || '';
-      S.scripts.push(s); save(); close(); go('#/s/' + s.id);
+      s.kind = kind; s.status = due ? 'idea' : 'write'; s.author = S.settings.author || '';
+      if (due) s.due = due;
+      S.scripts.push(s); save(); close();
+      if (due) { viewClient(clientId); toast('به تقویم اضافه شد'); } else go('#/s/' + s.id);
     };
     title.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
     b.append(field('عنوان', title), field('نوع', kinds), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));

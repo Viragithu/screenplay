@@ -455,6 +455,13 @@
     return fmtJ(s, now);
   }
 
+  /* ---------- تقویم ماهانه (هفته از شنبه) ---------- */
+  const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+  const weekCol = (jy, jm, jd) => (j2d(jy, jm, jd) + 2) % 7; // ۰ = شنبه
+  function monthGrid(jy, jm) { return { days: monthLen(jy, jm), start: weekCol(jy, jm, 1) }; }
+  const jStr = (jy, jm, jd) => jy + '-' + pad(jm) + '-' + pad(jd);
+  function addMonth(jy, jm, d) { const t = jy * 12 + (jm - 1) + d; return { jy: Math.floor(t / 12), jm: (t % 12) + 1 }; }
+
   /* ---------- تاریخ نسبی ---------- */
   function relTime(ts, now) {
     now = now || Date.now();
@@ -472,7 +479,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
