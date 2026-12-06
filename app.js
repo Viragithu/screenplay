@@ -112,7 +112,7 @@ function viewHome() {
     const t = homeQ.trim();
     if (!t) return;
     body.style.display = 'none';
-    const hits = S.scripts.filter(s => (s.title + ' ' + s.caption + ' ' + s.tags + ' ' + s.notes + ' ' + s.blocks.map(b => b.x).join(' ')).includes(t))
+    const hits = S.scripts.filter(s => (s.title + ' ' + s.caption + ' ' + s.tags + ' ' + s.notes + ' ' + s.logline + ' ' + s.cover + ' ' + s.blocks.map(b => b.x).join(' ') + ' ' + s.beats.map(b => b.name + ' ' + b.visual + ' ' + b.voice + ' ' + b.ost).join(' ')).includes(t))
       .sort((a, b) => b.updated - a.updated);
     results.append(h('div', { class: 'card list' }, hits.length ? hits.map(s => scriptRow(s, true)) : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
   }
@@ -167,7 +167,7 @@ function editAuthor() {
 
 function scriptRow(s, showClient) {
   const c = getClient(s.clientId);
-  const lines = s.blocks.filter(b => b.x.trim()).length;
+  const lines = C.hasContent(s);
   return h('div', { class: 'it', onclick: () => go('#/s/' + s.id) },
     showClient && c ? h('span', { class: 'dot', style: { background: c.color } }) : null,
     h('div', { class: 'm' }, h('b', null, s.title),
@@ -245,19 +245,29 @@ function viewClient(id) {
 function newScriptSheet(clientId) {
   sheet('سناریوی تازه', (b, close) => {
     const title = h('input', { placeholder: 'موضوع، مثلاً: ریلز معرفی خدمات لیزر' });
-    let kind = 'ریلز';
+    let kind = 'ریلز', tk = S.settings.lastTpl || 'reel';
+    const tpls = templatePicker(() => tk, k => { tk = k; });
     const kinds = h('div', { class: 'chips' });
     const drawK = () => { kinds.innerHTML = ''; C.KINDS.forEach(k => kinds.append(h('button', { class: 'chip' + (k === kind ? ' on' : ''), onclick: () => { kind = k; drawK(); } }, k))); };
     drawK();
     const create = () => {
-      const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId);
+      const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId, tk);
       s.kind = kind; s.status = 'write'; s.author = S.settings.author || '';
+      S.settings.lastTpl = tk;
       S.scripts.push(s); save(); close(); go('#/s/' + s.id);
     };
     title.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
-    b.append(field('عنوان', title), field('نوع', kinds), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
-    setTimeout(() => title.focus(), 250);
+    b.append(field('عنوان', title), field('قالب سناریو', tpls), field('نوع', kinds), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
   });
+}
+function templatePicker(getv, setv) {
+  const box = h('div');
+  const draw = () => {
+    box.innerHTML = '';
+    C.TEMPLATES.forEach(t => box.append(h('button', { class: 'tpl' + (getv() === t.k ? ' on' : ''), onclick: () => { setv(t.k); draw(); } },
+      h('b', null, t.name), h('span', null, t.desc))));
+  };
+  draw(); return box;
 }
 
 /* ================= صفحه‌ی سناریو ================= */
@@ -271,27 +281,156 @@ function viewEditor(s) {
   drawEditorPage();
 }
 function drawEditorPage() {
+  leaveEditor(); // ویرایشگر فیلم‌نامه و نوار پایینش قبل از کشیدن دوباره‌ی صفحه جمع شوند
   const s = cur, app = $('#app'); app.innerHTML = '';
   const c = getClient(s.clientId);
   const undoB = ib('undo', () => undo(), 'واگرد'), redoB = ib('redo', () => redo(), 'از نو');
   undoB.id = 'undoB'; redoB.id = 'redoB';
   app.append(h('div', { class: 'bar' }, ib('back', () => back(c ? '#/c/' + c.id : '#/'), 'برگشت'),
     h('button', { class: 'ttl', onclick: () => setTab('info') }, s.title),
-    tab === 'script' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null, ib('more', editorMenu, 'منو')));
+    tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null, ib('more', editorMenu, 'منو')));
   const seg = h('div', { class: 'seg' });
-  [['script', 'سناریو'], ['caption', 'کپشن'], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
+  [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
-  if (tab === 'script') buildEditor(app);
+  if (tab === 'script') { if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
   else buildInfo(app);
 }
 function setTab(t) { commit(); leaveEditor(); tab = t; window.scrollTo(0, 0); drawEditorPage(); }
 function touch() { cur.updated = Date.now(); save(); }
+let beatT = 0;
+function saveSoon() { clearTimeout(beatT); beatT = setTimeout(() => { beatT = 0; touch(); }, 300); }
+function flushSoon() { if (beatT) { clearTimeout(beatT); beatT = 0; touch(); } }
+
+/* ---------- سناریوی قدم‌به‌قدم ---------- */
+function buildBeats(app) {
+  const s = cur, T = C.template(s.template);
+  const idea = autoGrow(h('textarea', { rows: 1, placeholder: 'مثلاً: لیزر ناروین بی‌درده و جواب قطعی داره' }, s.logline));
+  const goal = autoGrow(h('textarea', { rows: 1, placeholder: 'مثلاً: دایرکت بده و وقت مشاوره‌ی رایگان بگیره' }, s.goal));
+  idea.addEventListener('input', () => { s.logline = idea.value; saveSoon(); drawSum(); });
+  goal.addEventListener('input', () => { s.goal = goal.value; saveSoon(); drawSum(); });
+  app.append(h('div', { class: 'card' }, field('ایده در یک جمله', idea), field('بیننده بعد از دیدن چی کار کنه؟', goal)));
+  const sum = h('div', { class: 'card sum' });
+  app.append(sum);
+  function drawSum() {
+    sum.innerHTML = '';
+    const tot = C.totalSec(s.beats), done = s.beats.filter(C.beatHas).length;
+    sum.append(h('div', { class: 'sumtop' },
+      h('div', null, h('span', { class: 'mut sm' }, 'مدت کل'), h('b', null, tot ? 'حدود ' + C.fmtSec(tot) : '—')),
+      h('div', null, h('span', { class: 'mut sm' }, 'نوشته شده'), h('b', null, C.fa(done) + ' از ' + C.fa(s.beats.length) + ' قدم'))));
+    const ck = C.checks(s);
+    const ok = ck.filter(x => x.ok).length;
+    const det = h('details', { class: 'checks' }, h('summary', null, 'سنجش سناریو: ' + C.fa(ok) + ' از ' + C.fa(ck.length)),
+      ck.map(x => h('div', { class: x.ok ? 'ok' : '' }, h('i', null, x.ok ? '✓' : '○'), x.label)));
+    if (sum.dataset.open) det.open = true;
+    det.addEventListener('toggle', () => { sum.dataset.open = det.open ? '1' : ''; });
+    sum.append(det);
+  }
+  drawSum();
+  if (T.tips) app.append(h('details', { class: 'card tips' }, h('summary', null, 'نکته‌های این قالب'), h('ul', null, T.tips.map(t => h('li', null, t)))));
+  const list = h('div');
+  s.beats.forEach((b, i) => list.append(beatCard(b, i, drawSum)));
+  app.append(list);
+  app.append(h('button', { class: 'add', onclick: () => editBeat(null) }, '+ قدم تازه'));
+}
+function beatCard(b, i, drawSum) {
+  const est = h('div', { class: 'est' });
+  const updEst = () => {
+    const v = C.voiceSec(b.voice);
+    est.textContent = v ? 'گفتار حدود ' + C.fa(v) + ' ثانیه' + (b.sec && v > b.sec + 1 ? ' — از زمان این قدم بیشتره؛ کوتاهش کن' : '') : '';
+    est.classList.toggle('over', !!(b.sec && v > b.sec + 1));
+  };
+  const sec = h('input', { class: 'secin', inputmode: 'numeric', placeholder: '—', value: b.sec ? C.fa(b.sec) : '', 'aria-label': 'ثانیه' });
+  sec.addEventListener('input', () => { b.sec = Math.min(3600, parseInt(C.toEnDigits(sec.value).replace(/\D/g, ''), 10) || 0); updEst(); saveSoon(); drawSum(); });
+  const ta = (key, label, ph, cls) => {
+    const t = autoGrow(h('textarea', { rows: 1, placeholder: ph }, b[key]));
+    t.addEventListener('input', () => { b[key] = t.value; if (key === 'voice') updEst(); saveSoon(); drawSum(); });
+    return h('div', { class: 'bf ' + (cls || '') }, h('label', null, label), t);
+  };
+  updEst();
+  return h('div', { class: 'beat', id: 'beat-' + b.id },
+    h('div', { class: 'bh' },
+      h('span', { class: 'bn' + (b.role ? ' key' : '') }, C.fa(i + 1)),
+      h('b', null, b.name),
+      b.time ? h('span', { class: 'pill' }, b.time) : null,
+      h('button', { class: 'bmore', onclick: () => beatMenu(i), 'aria-label': 'گزینه‌های قدم' }, '⋯')),
+    b.hint ? h('div', { class: 'bhint' }, b.hint) : null,
+    ta('visual', '🎬 تصویر', 'چی دیده می‌شه؟ نما، حرکت، لوکیشن…'),
+    ta('voice', '🎙 گفتار', 'چی گفته می‌شه؟ (گوینده یا نریشن)'),
+    est,
+    ta('ost', '🔤 متن روی صفحه', 'متنی که روی ویدیو می‌آد', 'ostf'),
+    h('div', { class: 'secrow' }, h('span', null, '⏱ زمان این قدم'), sec, h('span', null, 'ثانیه'), b.sug ? h('span', { class: 'sug' }, '(پیشنهاد: ' + C.fa(b.sug) + ')') : null));
+}
+function redrawKeep(scrollTo) {
+  const y = window.scrollY; drawEditorPage(); window.scrollTo(0, y);
+  if (scrollTo) setTimeout(() => { const el = document.getElementById('beat-' + scrollTo); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
+}
+function beatMenu(i) {
+  flushSoon();
+  const s = cur, b = s.beats[i];
+  sheet(b.name, (box, close) => {
+    const move = d => { const j = i + d; if (j < 0 || j >= s.beats.length) return; s.beats.splice(i, 1); s.beats.splice(j, 0, b); touch(); close(); redrawKeep(b.id); };
+    box.append(menu([
+      ['✎', 'تغییر نام و راهنما', () => { close(); editBeat(i); }],
+      i > 0 ? ['↑', 'ببر بالاتر', () => move(-1)] : null,
+      i < s.beats.length - 1 ? ['↓', 'ببر پایین‌تر', () => move(1)] : null,
+      ['⧉', 'تکرار این قدم', () => { const c = Object.assign({}, b, { id: C.uid(), name: b.name + ' (۲)' }); s.beats.splice(i + 1, 0, c); touch(); close(); redrawKeep(c.id); }],
+      ['🗑', 'حذف این قدم', () => {
+        s.beats.splice(i, 1); touch(); close(); redrawKeep();
+        toast('«' + b.name + '» حذف شد', () => { s.beats.splice(i, 0, b); touch(); redrawKeep(b.id); });
+      }, 'red'],
+    ]));
+  });
+}
+function editBeat(i) {
+  const s = cur, b = i == null ? null : s.beats[i];
+  sheet(b ? 'ویرایش قدم' : 'قدم تازه', (box, close) => {
+    const name = h('input', { value: b ? b.name : '', placeholder: 'مثلاً: اثبات، نظر مشتری، غافلگیری…' });
+    const time = h('input', { value: b ? b.time : '', placeholder: 'مثلاً: ۲۰ تا ۲۵ ثانیه (اختیاری)' });
+    const hint = autoGrow(h('textarea', { rows: 2, placeholder: 'یادآوری برای خودت: این قدم باید چی کار کنه؟ (اختیاری)' }, b ? b.hint : ''));
+    box.append(field('اسم قدم', name), field('زمان', time), field('راهنما', hint), h('button', { class: 'btn', onclick: () => {
+      if (!name.value.trim()) { name.focus(); return; }
+      let nb = b;
+      if (!nb) { nb = C.newBeat({}); s.beats.push(nb); }
+      nb.name = name.value.trim(); nb.time = time.value.trim(); nb.hint = hint.value.trim();
+      touch(); close(); redrawKeep(nb.id);
+    } }, b ? 'ذخیره' : 'افزودن'));
+    if (!b) setTimeout(() => name.focus(), 250);
+  });
+}
+function templateSheet() {
+  flushSoon(); commit();
+  const s = cur;
+  sheet('قالب سناریو', (box, close) => {
+    let tk = s.mode === 'film' ? 'film' : s.template;
+    const note = h('div', { class: 'mut sm', style: { margin: '4px 2px 12px' } });
+    const updNote = () => {
+      if (tk === 'film') note.textContent = 'قدم‌ها پاک نمی‌شن؛ هر وقت برگردی به قالب قدم‌به‌قدم سر جاشون هستن.';
+      else if (s.mode === 'film') note.textContent = 'فیلم‌نامه پاک نمی‌شه؛ هر وقت برگردی به «فیلم‌نامه» سر جاشه.';
+      else if (s.beats.some(C.beatHas)) note.textContent = 'چیزهایی که نوشتی پاک نمی‌شن؛ قدم‌های قالب تازه به آخر اضافه می‌شن.';
+      else note.textContent = 'قدم‌های خالی فعلی با قدم‌های قالب تازه عوض می‌شن.';
+    };
+    const pick = templatePicker(() => tk, k => { tk = k; updNote(); });
+    updNote();
+    box.append(pick, note, h('button', { class: 'btn', onclick: () => {
+      if (tk === 'film') s.mode = 'film';
+      else if (s.mode === 'film' && s.beats.length && s.template === tk) s.mode = 'beats';
+      else {
+        if (s.mode === 'film') s.mode = 'beats';
+        if (s.beats.some(C.beatHas)) s.beats = s.beats.concat(C.beatsFor(tk)); else s.beats = C.beatsFor(tk);
+        s.template = tk;
+      }
+      touch(); close(); tab = 'script'; window.scrollTo(0, 0); drawEditorPage();
+    } }, 'تأیید'));
+  });
+}
 
 /* ---------- کپشن ---------- */
 function buildCaption(app) {
   const s = cur;
-  const cap = autoGrow(h('textarea', { rows: 6, placeholder: 'کپشن پست…' }, s.caption));
+  const cover = autoGrow(h('textarea', { rows: 2, placeholder: 'متن روی کاور (کوتاه، حداکثر ۵ کلمه) و ایده‌ی تصویرش' }, s.cover));
+  cover.addEventListener('input', () => { s.cover = cover.value; touch(); });
+  const cap = autoGrow(h('textarea', { rows: 6, placeholder: 'کپشن پست… خط اولش مهم‌ترینه؛ قبل از «بیشتر» دیده می‌شه.' }, s.caption));
   const tags = autoGrow(h('textarea', { rows: 2, placeholder: '#هشتگ_ها' }, s.tags));
   const cc = h('div', { class: 'count' }), tc = h('div', { class: 'count' });
   const upd = () => {
@@ -307,7 +446,7 @@ function buildCaption(app) {
     try { await navigator.clipboard.writeText(text); toast(what + ' کپی شد'); }
     catch (e) { toast('کپی نشد؛ متن را انتخاب و کپی کن.'); }
   };
-  app.append(field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc),
+  app.append(field('کاور', cover), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc),
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => copy(s.caption.trim() + (s.tags.trim() ? '\n\n' + s.tags.trim() : ''), 'کپشن و هشتگ') }, 'کپی کپشن + هشتگ'),
       h('button', { class: 'btn sec', onclick: () => copy(s.tags.trim(), 'هشتگ‌ها') }, 'فقط هشتگ')));
@@ -333,7 +472,17 @@ function buildInfo(app) {
     field('وضعیت', chipRow(C.STATUS.map(x => [x.k, x.label]), () => s.status, v => { s.status = v; })),
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
     field('موعد تحویل / انتشار', datePicker(s.due, v => { s.due = v; touch(); })),
-    field('ایده', logline), field('یادداشت‌های ضبط', notes));
+    field('قالب', h('button', { class: 'btn sec', style: { textAlign: 'right' }, onclick: templateSheet }, (s.mode === 'film' ? 'فیلم‌نامه (صحنه و دیالوگ)' : C.template(s.template).name) + ' — عوض کن')),
+    s.mode === 'film' ? field('ایده', logline) : null, field('یادداشت‌های ضبط', notes));
+  if (s.mode === 'beats') {
+    const voiceW = s.beats.reduce((a, b) => a + C.words(b.voice), 0);
+    app.append(h('div', { class: 'card' },
+      h('div', { class: 'kv' }, h('span', null, 'قدم‌ها'), h('b', null, C.fa(s.beats.filter(C.beatHas).length) + ' از ' + C.fa(s.beats.length))),
+      h('div', { class: 'kv' }, h('span', null, 'مدت کل'), h('b', null, C.totalSec(s.beats) ? 'حدود ' + C.fmtSec(C.totalSec(s.beats)) : '—')),
+      h('div', { class: 'kv' }, h('span', null, 'کلمه‌های گفتار'), h('b', null, C.fa(voiceW))),
+      h('div', { class: 'kv' }, h('span', null, 'آخرین تغییر'), h('b', null, C.relTime(s.updated)))));
+    return;
+  }
   const st = C.stats(s.blocks);
   app.append(h('div', { class: 'card' },
     h('div', { class: 'kv' }, h('span', null, 'صحنه'), h('b', null, C.fa(st.scenes))),
@@ -383,15 +532,17 @@ function datePicker(val, onChange) {
 function editorMenu() {
   commit();
   sheet(cur.title, (b, close) => {
+    const film = cur.mode === 'film';
     b.append(menu([
       ['📄', 'خروجی PDF', () => { close(); exportPdf(); }],
       ['📝', 'خروجی متنی (ارسال در تلگرام و…)', () => { close(); exportText(); }],
-      ['👥', 'شخصیت‌ها', () => { close(); charsSheet(); }],
-      ['🔠', 'اندازه‌ی نوشته', () => { close(); fontSheet(); }],
+      ['🧩', 'قالب: ' + (film ? 'فیلم‌نامه' : C.template(cur.template).name), () => { close(); templateSheet(); }],
+      film ? ['👥', 'شخصیت‌ها', () => { close(); charsSheet(); }] : null,
+      film ? ['🔠', 'اندازه‌ی نوشته', () => { close(); fontSheet(); }] : null,
       ['⧉', 'کپی گرفتن از این سناریو', () => { close(); duplicate(); }],
       ['🗑', 'حذف سناریو', () => { close(); deleteScript(); }, 'red'],
     ]));
-    b.append(h('div', { class: 'mut sm' }, h('b', null, 'راهنما: '),
+    if (film) b.append(h('div', { class: 'mut sm' }, h('b', null, 'راهنما: '),
       'با Enter خط بعدی خودش نوع درست را می‌گیرد (شخصیت ← دیالوگ ← شخصیت). روی خط خالی Enter بزنی، نوعش عوض می‌شود. «(» در اول دیالوگ، آن را حالت می‌کند. نوع هر خط را با دکمه‌های پایین هم می‌شود عوض کرد.'));
   });
 }
@@ -492,6 +643,7 @@ function buildEditor(app) {
   if (cur.blocks.length === 1 && !cur.blocks[0].x) setTimeout(() => { ed.focus(); setCaret(ed.firstChild, 0); }, 300);
 }
 function leaveEditor() {
+  flushSoon();
   if (!ed) return;
   commit();
   edCleanup.forEach(f => f()); edCleanup = [];
@@ -684,6 +836,7 @@ function markDirty() {
 function flushHist() { if (snapPending) { clearTimeout(snapT); snapPending = false; pushHist(); } }
 function change(structural) { markDirty(); if (structural) { clearTimeout(snapT); snapPending = false; pushHist(); } onSel(); }
 function commit() {
+  flushSoon();
   clearTimeout(saveT);
   if (!dirty || !ed || !cur) return;
   dirty = false;
@@ -815,8 +968,9 @@ async function renderPdf(s, onProg) {
   const ctx = cv.getContext('2d');
   const font = (bold, pt) => (bold ? 'bold ' : '') + (pt * K) + 'px Vazirmatn, Tahoma, sans-serif';
   const measure = (t, bold) => { ctx.font = font(bold, g.fs); return ctx.measureText(t).width / K; };
-  const { pages } = C.layout(s.blocks, measure);
-  const total = pages.length + 1 + ((s.caption + s.tags).trim() ? 1 : 0);
+  const beats = s.mode === 'beats';
+  const { pages } = C.layout(beats ? C.beatsToBlocks(s) : s.blocks, measure);
+  const total = pages.length + 1 + ((s.caption + s.tags + s.cover).trim() ? 1 : 0);
   const imgs = [];
   const blank = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; ctx.direction = 'rtl'; ctx.textBaseline = 'alphabetic'; };
   const text = (t, x, y, align, bold, pt) => { ctx.font = font(bold, pt || g.fs); ctx.textAlign = align; ctx.fillText(t, x * K, y * K); };
@@ -837,11 +991,12 @@ async function renderPdf(s, onProg) {
   text(s.kind, cx, y, 'center', false, 12); y += 40;
   const author = S.settings.author || s.author;
   if (author) { text('نوشته‌ی', cx, y, 'center', false, 12); y += 22; text(author, cx, y, 'center', true, 14); y += 40; }
-  if (s.logline.trim()) {
-    ctx.fillStyle = '#444';
-    C.wrap(s.logline.trim(), g.W - 200, t => measure(t, false)).slice(0, 8).forEach(l => { text(l, cx, y, 'center', false, 12); y += 21; });
-    ctx.fillStyle = '#111';
-  }
+  const para = (t, max) => { C.wrap(t, g.W - 200, x => measure(x, false)).slice(0, max).forEach(l => { text(l, cx, y, 'center', false, 12); y += 21; }); y += 10; };
+  ctx.fillStyle = '#444';
+  if (s.logline.trim()) para((beats ? 'ایده: ' : '') + s.logline.trim(), 8);
+  if (beats && s.goal.trim()) para('هدف: ' + s.goal.trim(), 4);
+  if (beats && C.totalSec(s.beats)) para('مدت: حدود ' + C.fmtSec(C.totalSec(s.beats)), 1);
+  ctx.fillStyle = '#111';
   ctx.fillStyle = '#666';
   const tj = C.parseJ(C.todayJ());
   text(C.fa(tj.jd) + ' ' + C.MONTHS[tj.jm - 1] + ' ' + C.fa(tj.jy), g.left, g.H - g.bottom, 'left', false, 11);
@@ -865,7 +1020,7 @@ async function renderPdf(s, onProg) {
     await grab();
   }
   // کپشن و هشتگ‌ها در صفحه‌ی آخر (برای فرستادن به مشتری جهت تأیید)
-  const capText = [s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
+  const capText = [s.cover.trim() ? 'کاور: ' + s.cover.trim() : '', s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
   if (capText) {
     const capBlocks = capText.split('\n').map(x => ({ t: 'action', x }));
     const lines = [];
@@ -873,7 +1028,7 @@ async function renderPdf(s, onProg) {
     const per = Math.floor((g.H - g.top - g.bottom) / g.lh) - 2;
     for (let i = 0; i < lines.length; i += per) {
       blank();
-      ctx.fillStyle = '#6d28d9'; text('کپشن', g.W - g.right, g.top + g.lh * 0.72, 'right', true, 14);
+      ctx.fillStyle = '#6d28d9'; text('کاور و کپشن', g.W - g.right, g.top + g.lh * 0.72, 'right', true, 14);
       ctx.fillStyle = '#111';
       lines.slice(i, i + per).forEach((l, k) => text(l, g.W - g.right, g.top + (k + 2) * g.lh + g.lh * 0.72, 'right', false));
       await grab();
@@ -889,4 +1044,9 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 document.addEventListener('visibilitychange', () => { if (document.hidden) commit(); });
 window.addEventListener('pagehide', commit);
 route();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // نسخه‌ی تازه که نصب شد، یک بار صفحه را تازه کن تا گوشی نسخه‌ی جدید را نشان دهد
+  const hadCtl = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded) { reloaded = true; commit(); location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
