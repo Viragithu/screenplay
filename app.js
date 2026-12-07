@@ -91,8 +91,62 @@ function autoGrow(ta) {
     if (window.scrollY !== y) window.scrollTo(0, y); // iOS موقع کوتاه شدن لحظه‌ای، صفحه را بالا نپراند
     if (sc && sc.scrollTop !== sy) sc.scrollTop = sy;
   };
-  ta.addEventListener('input', f); requestAnimationFrame(f); return ta;
+  ta.addEventListener('input', f); requestAnimationFrame(f);
+  // Enter داخل لیست شماره‌دار: خط بعد خودش شماره می‌گیرد
+  ta.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || ta.selectionStart !== ta.selectionEnd) return;
+    const r = C.listEnter(ta.value, ta.selectionStart);
+    if (!r) return;
+    e.preventDefault(); setTa(ta, r.value, r.caret, r.caret);
+  });
+  return ta;
 }
+function setTa(ta, value, a, b) {
+  ta.value = value; ta.setSelectionRange(a, b);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+/* ابزار لیست بالای کادر نوشتن: شماره‌گذاری و پاک کردن تیک‌خورده‌ها */
+function listTools(ta) {
+  const clr = h('button', { class: 'chip', onmousedown: e => e.preventDefault(), onclick: () => {
+    const before = ta.value; setTa(ta, C.clearDone(ta.value), 0, 0);
+    toast('تیک‌خورده‌ها پاک شدن', () => setTa(ta, before, 0, 0));
+  } }, '🧹 پاک کردن تیک‌خورده‌ها');
+  const sync = () => { clr.style.display = C.listStats(ta.value).done ? '' : 'none'; };
+  ta.addEventListener('input', sync); sync();
+  return h('div', { class: 'chips ltools' },
+    h('button', { class: 'chip', onmousedown: e => e.preventDefault(), onclick: () => {
+      const r = C.toggleNumbers(ta.value, ta.selectionStart, ta.selectionEnd);
+      setTa(ta, r.value, r.end, r.end); ta.focus();
+    } }, '۱. شماره‌گذاری'),
+    clr);
+}
+/* متن یادداشت/ایده روی کارت: خط‌های شماره‌دار با تیک؛ ضربه روی تیک بدون باز کردن یادداشت */
+function noteBody(item, max) {
+  const st = C.listStats(item.text);
+  if (!st.total) return h('div', { class: 'ntext' }, item.text);
+  const box = h('div', { class: 'nlist' }), L = item.text.split('\n');
+  let shown = 0, rest = 0;
+  L.forEach((l, i) => {
+    if (shown >= max) { if (l.trim()) rest++; return; }
+    const it = C.listLine(l);
+    if (!it || !it.text.trim()) { if (l.trim() || shown) { box.append(h('div', { class: 'nline' }, l || '\u00a0')); shown++; } return; }
+    const tick = e => {
+      e.stopPropagation();
+      item.text = C.toggleDone(item.text, i); item.updated = Date.now(); save();
+      const d = box.parentNode && box.parentNode.querySelector('.ndate');
+      if (d) d.textContent = d.textContent.replace(/ · ☑ .*$/, '') + tickInfo(item.text);
+      box.replaceWith(noteBody(item, max));
+    };
+    box.append(h('div', { class: 'nrow' + (it.done ? ' done' : '') },
+      h('button', { class: 'ckbox', onclick: tick, 'aria-label': it.done ? 'برداشتن تیک' : 'تیک' }, it.done ? '✓' : ''),
+      h('span', { class: 'nnum' }, (it.fa ? C.fa(it.n) : it.n) + it.sep),
+      h('span', { class: 'ntx' }, it.text)));
+    shown++;
+  });
+  if (rest) box.append(h('div', { class: 'nmore' }, '… ' + C.fa(rest) + ' خط دیگه'));
+  return box;
+}
+const tickInfo = text => { const st = C.listStats(text); return st.total ? ' · ☑ ' + C.fa(st.done) + ' از ' + C.fa(st.total) : ''; };
 
 const getScript = id => S.scripts.find(s => s.id === id);
 const getClient = id => S.clients.find(c => c.id === id);
@@ -186,8 +240,8 @@ function ideaBox() {
   box.append(h('h2', null, '💡 صندوق ایده' + (list.length ? ' · ' + C.fa(list.length) : '')));
   box.append(h('button', { class: 'add idea-add', onclick: () => ideaSheet(null) }, '+ ایده‌ی تازه'));
   list.forEach(n => box.append(h('div', { class: 'ncard idea', onclick: () => ideaSheet(n) },
-    h('div', { class: 'ndate' }, noteDate(n.created)),
-    h('div', { class: 'ntext' }, n.text),
+    h('div', { class: 'ndate' }, noteDate(n.created) + tickInfo(n.text)),
+    noteBody(n, 6),
     h('div', { class: 'isend' }, 'بفرست برای مشتری ‹'))));
   return box;
 }
@@ -204,7 +258,7 @@ function ideaSheet(n) {
     };
     const isNew = !n;
     const saver = bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'ایده ذخیره شد' : 'ذخیره شد'); } } };
-    b.append(ta);
+    b.append(listTools(ta), ta);
     if (!n) {
       b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
       setTimeout(() => ta.focus(), 250);
@@ -570,8 +624,8 @@ function buildNotes(app, c) {
   const list = S.notes.filter(n => n.clientId === c.id).sort((a, b) => b.created - a.created);
   if (!list.length) { app.append(h('div', { class: 'empty' }, 'هنوز یادداشتی برای ' + c.name + ' ننوشته‌ای.', h('br'), 'ایده‌ها، حرف‌های جلسه، لحن برند، کارهایی که باید یادت بمونه…')); return; }
   list.forEach(n => app.append(h('div', { class: 'ncard', onclick: () => noteSheet(c, n) },
-    h('div', { class: 'ndate' }, noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '')),
-    h('div', { class: 'ntext' }, n.text))));
+    h('div', { class: 'ndate' }, noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
+    noteBody(n, 12))));
 }
 function noteDate(ts) {
   const d = new Date(ts), hm = C.fa(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
@@ -579,7 +633,7 @@ function noteDate(ts) {
 }
 function noteSheet(c, n) {
   sheet(n ? 'یادداشت' : 'یادداشت تازه', (b, close) => {
-    const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…' }, n ? n.text : ''));
+    const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…\nبرای لیست تیک‌دار، خط رو با «۱.» شروع کن.' }, n ? n.text : ''));
     let note = n, gone = false;
     // متن همیشه نگه داشته می‌شود: با دکمه‌ی ذخیره، با بستن، یا وقتی برنامه به پس‌زمینه می‌رود
     const persist = () => {
@@ -589,7 +643,7 @@ function noteSheet(c, n) {
       if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
       return false;
     };
-    b.append(ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    b.append(listTools(ta), ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (n) {
       b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
         h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),

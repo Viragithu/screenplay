@@ -535,6 +535,96 @@
     return { list, text: L.join('\n') + '\n', done: count('done') };
   }
 
+  /* ---------- لیست شماره‌دار تیک‌دار داخل متن (یادداشت، ایده و…) ----------
+     خطی مثل «۱. متن» یک مورد لیست است؛ «۱. ✅ متن» یعنی تیک خورده.
+     تیک داخل خود متن می‌ماند تا کپی، پشتیبان و ارسال در تلگرام هم آن را نشان دهند. */
+  const DONE = '✅';
+  const LIST_RE = /^(\s*)([0-9۰-۹]{1,3})([.)\-](?![0-9۰-۹]))[ \t]*(✅[ \t]*)?(.*)$/;
+  const BUL_RE = /^(\s*)([-•*])[ \t]+(.*)$/;
+  function listLine(line) {
+    const m = LIST_RE.exec(line);
+    if (!m) return null;
+    return { indent: m[1], n: +toEnDigits(m[2]), fa: /[۰-۹]/.test(m[2]), sep: m[3], done: !!m[4], text: m[5] };
+  }
+  const listNum = (n, isFa) => isFa ? fa(n) : String(n);
+  const mkLine = (it, n) => it.indent + listNum(n == null ? it.n : n, it.fa) + it.sep + ' ' + (it.done ? DONE + ' ' : '') + it.text;
+  function listStats(text) {
+    let total = 0, done = 0;
+    for (const l of String(text).split('\n')) { const it = listLine(l); if (it && it.text.trim()) { total++; if (it.done) done++; } }
+    return { total, done };
+  }
+  function toggleDone(text, i) {
+    const L = String(text).split('\n'), it = listLine(L[i] || '');
+    if (!it) return text;
+    it.done = !it.done; L[i] = mkLine(it);
+    return L.join('\n');
+  }
+  // شماره‌های یک لیست پیوسته را از خط i به بعد پشت سر هم می‌کند
+  function renumberFrom(L, i) {
+    const first = listLine(L[i] || ''); if (!first) return;
+    let n = first.n;
+    for (let j = i + 1; j < L.length; j++) {
+      const it = listLine(L[j]); if (!it) break;
+      n++; if (it.n !== n) { it.fa = first.fa; L[j] = mkLine(it, n); }
+    }
+  }
+  function runStart(L, i) { while (i > 0 && listLine(L[i - 1])) i--; return i; }
+  function clearDone(text) {
+    const L = String(text).split('\n'), out = [];
+    for (const l of L) { const it = listLine(l); if (!(it && it.done)) out.push(l); }
+    for (let i = 0; i < out.length; i++) if (listLine(out[i]) && (i === 0 || !listLine(out[i - 1]))) { const it = listLine(out[i]); out[i] = mkLine(it, 1); renumberFrom(out, i); }
+    return out.join('\n');
+  }
+  /* Enter داخل لیست: خط بعدی خودش شماره (یا بولت) می‌گیرد؛ Enter روی مورد خالی، لیست را تمام می‌کند.
+     خروجی null یعنی Enter معمولی. */
+  function listEnter(value, caret) {
+    const ls = value.lastIndexOf('\n', caret - 1) + 1;
+    let le = value.indexOf('\n', caret); if (le < 0) le = value.length;
+    const line = value.slice(ls, le), it = listLine(line), bu = it ? null : BUL_RE.exec(line);
+    if (!it && !bu) return null;
+    const pre = value.slice(ls, caret);
+    if (it && !LIST_RE.test(pre) && pre.trim()) return null; // مکان‌نما وسط خود شماره است
+    const empty = it ? !it.text.trim() : !bu[3].trim();
+    if (empty) {
+      const v = value.slice(0, ls) + value.slice(le);
+      return { value: v, caret: ls };
+    }
+    let head;
+    if (it) head = it.indent + listNum(it.n + 1, it.fa) + it.sep + ' ';
+    else head = bu[1] + bu[2] + ' ';
+    const v = value.slice(0, caret) + '\n' + head + value.slice(caret).replace(/^[ \t]+/, '');
+    const nc = caret + 1 + head.length;
+    if (!it) return { value: v, caret: nc };
+    const L = v.split('\n'), row = v.slice(0, nc).split('\n').length - 1;
+    const before = L.slice(0, row + 1).join('\n').length;
+    renumberFrom(L, row);
+    const out = L.join('\n');
+    return { value: out, caret: nc + (L.slice(0, row + 1).join('\n').length - before) };
+  }
+  /* دکمه‌ی «۱.»: خط‌های انتخاب‌شده (یا خط مکان‌نما) شماره می‌گیرند؛ اگر همه شماره داشتند، شماره برداشته می‌شود */
+  function toggleNumbers(value, start, end) {
+    const ls = value.lastIndexOf('\n', start - 1) + 1;
+    let le = value.indexOf('\n', Math.max(end - (end > start && value[end - 1] === '\n' ? 1 : 0), start)); if (le < 0) le = value.length;
+    const L = value.slice(ls, le).split('\n');
+    const all = L.filter(l => l.trim()).every(l => listLine(l));
+    const prevL = value.slice(0, ls).split('\n'); prevL.pop();
+    const prev = prevL.length ? listLine(prevL[prevL.length - 1]) : null;
+    const isFa = prev ? prev.fa : !/[0-9]/.test(value) || /[۰-۹]/.test(value);
+    let n = prev ? prev.n : 0;
+    const out = L.map(l => {
+      if (!l.trim()) return l;
+      if (all) { const it = listLine(l); return it.indent + it.text; }
+      const it = listLine(l);
+      n++;
+      if (it) return mkLine(Object.assign(it, { fa: isFa }), n);
+      return l.replace(/^(\s*)/, '$1' + listNum(n, isFa) + '. ');
+    });
+    const mid = out.join('\n');
+    let v = value.slice(0, ls) + mid + value.slice(le);
+    if (!all) { const A = v.split('\n'), row = value.slice(0, ls).split('\n').length - 1 + L.length - 1; renumberFrom(A, runStart(A, row)); v = A.join('\n'); }
+    return { value: v, start: ls, end: ls + mid.length };
+  }
+
   /* ---------- تاریخ نسبی ---------- */
   function relTime(ts, now) {
     now = now || Date.now();
@@ -552,7 +642,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
