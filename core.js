@@ -111,7 +111,7 @@
   function newNote(clientId, text) { const now = Date.now(); return { id: uid(), clientId: clientId || '', text: text || '', created: now, updated: now }; }
   function cleanNote(n) {
     const o = Object.assign(newNote(), n && typeof n === 'object' ? n : {});
-    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text);
+    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done;
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
@@ -119,7 +119,7 @@
   function newIdea(text) { const now = Date.now(); return { id: uid(), text: text || '', created: now, updated: now }; }
   function cleanIdea(n) {
     const o = Object.assign(newIdea(), n && typeof n === 'object' ? n : {});
-    o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text);
+    o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done;
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }

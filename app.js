@@ -239,8 +239,9 @@ function ideaBox() {
   const list = S.ideas.slice().sort((a, b) => b.created - a.created);
   box.append(h('h2', null, '💡 صندوق ایده' + (list.length ? ' · ' + C.fa(list.length) : '')));
   box.append(h('button', { class: 'add idea-add', onclick: () => ideaSheet(null) }, '+ ایده‌ی تازه'));
-  list.forEach(n => box.append(h('div', { class: 'ncard idea', onclick: () => ideaSheet(n) },
-    h('div', { class: 'ndate' }, noteDate(n.created) + tickInfo(n.text)),
+  const nums = cardNums(S.ideas);
+  doneLast(list).forEach(n => box.append(h('div', { class: 'ncard idea' + (n.done ? ' cdone' : ''), onclick: () => ideaSheet(n) },
+    cardHead(n, nums.get(n), noteDate(n.created) + tickInfo(n.text)),
     noteBody(n, 6),
     h('div', { class: 'isend' }, 'بفرست برای مشتری ‹'))));
   return box;
@@ -623,9 +624,31 @@ function buildNotes(app, c) {
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => noteSheet(c, null) }, '+ یادداشت تازه'));
   const list = S.notes.filter(n => n.clientId === c.id).sort((a, b) => b.created - a.created);
   if (!list.length) { app.append(h('div', { class: 'empty' }, 'هنوز یادداشتی برای ' + c.name + ' ننوشته‌ای.', h('br'), 'ایده‌ها، حرف‌های جلسه، لحن برند، کارهایی که باید یادت بمونه…')); return; }
-  list.forEach(n => app.append(h('div', { class: 'ncard', onclick: () => noteSheet(c, n) },
-    h('div', { class: 'ndate' }, noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
+  const nums = cardNums(list);
+  doneLast(list).forEach(n => app.append(h('div', { class: 'ncard' + (n.done ? ' cdone' : ''), onclick: () => noteSheet(c, n) },
+    cardHead(n, nums.get(n), noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
     noteBody(n, 12))));
+}
+/* شماره‌ی هر کارت به ترتیب ساخته شدن (اولین یادداشت = ۱) */
+function cardNums(arr) {
+  const m = new Map();
+  arr.slice().sort((a, b) => a.created - b.created).forEach((x, i) => m.set(x, i + 1));
+  return m;
+}
+// کارت‌های انجام‌شده می‌روند پایین فهرست؛ بقیه جدیدترین بالا
+const doneLast = list => list.filter(x => !x.done).concat(list.filter(x => x.done));
+/* سرِ کارت: شماره، تاریخ و تیک «انجام شد» برای کل کارت */
+function cardHead(item, num, info) {
+  const tick = e => {
+    e.stopPropagation();
+    item.done = !item.done; item.updated = Date.now(); save();
+    const st = window.scrollY; route(); window.scrollTo(0, st);
+    toast(item.done ? 'انجام شد ✓ رفت پایین فهرست' : 'تیک برداشته شد');
+  };
+  return h('div', { class: 'nhead' },
+    h('span', { class: 'cnum' }, C.fa(num)),
+    h('span', { class: 'ndate' }, info),
+    h('button', { class: 'ckbox ctick', onclick: tick, 'aria-label': item.done ? 'برداشتن تیک' : 'انجام شد' }, item.done ? '✓' : ''));
 }
 function noteDate(ts) {
   const d = new Date(ts), hm = C.fa(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
