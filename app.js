@@ -114,9 +114,13 @@ function viewHome() {
     body.style.display = 'none';
     const hits = S.scripts.filter(s => (s.title + ' ' + s.caption + ' ' + s.tags + ' ' + s.notes + ' ' + s.logline + ' ' + s.cover + ' ' + s.blocks.map(b => b.x).join(' ') + ' ' + s.beats.map(b => b.text).join(' ')).includes(t))
       .sort((a, b) => b.updated - a.updated);
-    results.append(h('div', { class: 'card list' }, hits.length ? hits.map(s => scriptRow(s, true)) : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
+    const ih = S.ideas.filter(n => n.text.includes(t));
+    results.append(h('div', { class: 'card list' }, hits.length || ih.length ? [hits.map(s => scriptRow(s, true)),
+      ih.map(n => h('div', { class: 'it', onclick: () => ideaSheet(n) }, h('div', { class: 'm' }, h('b', null, '💡 ' + n.text.split('\n')[0]), h('div', { class: 'sub' }, 'صندوق ایده'))))]
+      : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
   }
 
+  body.append(ideaBox());
   body.append(weekPlan());
 
   body.append(h('h2', null, 'مشتری‌ها'));
@@ -139,6 +143,59 @@ function viewHome() {
   }
   body.append(h('button', { class: 'add', onclick: () => editClient(null) }, '+ مشتری تازه'));
   draw();
+}
+
+/* ---------- صندوق ایده: بنویس، بعداً به مشتری بفرست ---------- */
+function ideaBox() {
+  const box = h('div');
+  const list = S.ideas.slice().sort((a, b) => b.created - a.created);
+  box.append(h('h2', null, '💡 صندوق ایده' + (list.length ? ' · ' + C.fa(list.length) : '')));
+  box.append(h('button', { class: 'add idea-add', onclick: () => ideaSheet(null) }, '+ ایده‌ی تازه'));
+  list.forEach(n => box.append(h('div', { class: 'ncard idea', onclick: () => ideaSheet(n) },
+    h('div', { class: 'ndate' }, noteDate(n.created)),
+    h('div', { class: 'ntext' }, n.text),
+    h('div', { class: 'isend' }, 'بفرست برای مشتری ‹'))));
+  return box;
+}
+function ideaSheet(n) {
+  sheet(n ? 'ایده' : 'ایده‌ی تازه', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 4, placeholder: 'هر چی به ذهنت رسید بنویس…' }, n ? n.text : ''));
+    b.append(ta);
+    if (!n) {
+      b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => {
+        const t = ta.value.trim(); if (!t) { ta.focus(); return; }
+        S.ideas.push(C.newIdea(t)); save(); close(); route(); toast('ایده ذخیره شد');
+      } }, 'ذخیره'));
+      setTimeout(() => ta.focus(), 250);
+      return;
+    }
+    const keep = () => { const t = ta.value.trim(); if (t && t !== n.text) { n.text = t; n.updated = Date.now(); } return t; };
+    let cid = '';
+    const chips = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+    const actions = h('div', { class: 'btns', style: { marginTop: '4px' } });
+    const drawChips = () => {
+      chips.innerHTML = '';
+      S.clients.forEach(c => chips.append(h('button', { class: 'chip' + (cid === c.id ? ' on' : ''), onclick: () => { cid = c.id; drawChips(); } },
+        h('span', { class: 'dot', style: { background: c.color, marginLeft: '6px' } }), c.name)));
+      actions.style.display = cid ? '' : 'none';
+    };
+    const move = asScript => {
+      const t = keep(); if (!t || !cid) return;
+      const c = getClient(cid);
+      S.ideas = S.ideas.filter(x => x !== n);
+      if (asScript) { const sc = C.scriptFromIdea(t, cid); S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + c.name); }
+      else { S.notes.push(C.newNote(cid, t)); save(); close(); route(); toast('به یادداشت‌های ' + c.name + ' رفت'); }
+    };
+    actions.append(h('button', { class: 'btn', onclick: () => move(true) }, 'سناریوی تازه'), h('button', { class: 'btn sec', onclick: () => move(false) }, 'یادداشت'));
+    drawChips();
+    b.append(h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', null, 'بفرست برای مشتری'), chips), actions);
+    b.append(h('div', { class: 'btns', style: { marginTop: '14px' } },
+      h('button', { class: 'btn sec', onclick: () => { keep(); save(); close(); route(); } }, 'ذخیره و بستن'),
+      h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+        const i = S.ideas.indexOf(n); S.ideas.splice(i, 1); save(); close(); route();
+        toast('ایده حذف شد', () => { S.ideas.splice(i, 0, n); save(); route(); });
+      } }, 'حذف')));
+  });
 }
 
 /* برنامه‌ی هفته: عقب‌افتاده‌ها، امروز و ۶ روز بعد؛ برای همه‌ی مشتری‌ها */

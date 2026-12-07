@@ -75,7 +75,7 @@
   }
   const SEED = ['ویرا', 'زیگورات', 'دکتر مهسا صالحی', 'کلینیک ناروین'];
   function newState() {
-    return { v: 1, clients: SEED.map((n, i) => newClient(n, COLORS[i])), scripts: [], notes: [], settings: { fs: 17 } };
+    return { v: 1, clients: SEED.map((n, i) => newClient(n, COLORS[i])), scripts: [], notes: [], ideas: [], settings: { fs: 17 } };
   }
   function cleanBlocks(bs) {
     const out = (Array.isArray(bs) ? bs : []).filter(b => b && typeof b === 'object')
@@ -115,12 +115,30 @@
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
+  /* ---------- صندوق ایده: ایده‌های بی‌مشتری ---------- */
+  function newIdea(text) { const now = Date.now(); return { id: uid(), text: text || '', created: now, updated: now }; }
+  function cleanIdea(n) {
+    const o = Object.assign(newIdea(), n && typeof n === 'object' ? n : {});
+    o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text);
+    o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
+    return o;
+  }
+  /* ایده → سناریو: خط اول عنوان، بقیه‌ی خط‌ها در «بدنه» */
+  function scriptFromIdea(text, clientId) {
+    const lines = text.trim().split('\n'), first = lines[0].trim();
+    const s = newScript(first.length > 60 ? first.slice(0, 60).replace(/\s+\S*$/, '') + '…' : first, clientId);
+    s.status = 'idea';
+    const rest = (first.length > 60 ? [first] : []).concat(lines.slice(1)).join('\n').trim();
+    if (rest) s.beats[1].text = rest;
+    return s;
+  }
   function migrate(st) {
     const fresh = !(st && typeof st === 'object');
     const s = Object.assign(fresh ? newState() : { v: 1, clients: [], scripts: [], notes: [], settings: {} }, fresh ? {} : st);
     s.clients = (Array.isArray(s.clients) ? s.clients : []).map(cleanClient);
     s.scripts = (Array.isArray(s.scripts) ? s.scripts : []).map(cleanScript);
     s.notes = (Array.isArray(s.notes) ? s.notes : []).map(cleanNote).filter(n => n.text.trim());
+    s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(n => n.text.trim());
     // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
     for (const c of s.clients) {
       if (!c.notes.trim()) continue;
@@ -142,6 +160,10 @@
     for (const c of m.clients) {
       const i = st.clients.findIndex(x => x.id === c.id);
       if (i < 0) st.clients.push(c); else if (c.updated > st.clients[i].updated) st.clients[i] = c;
+    }
+    for (const n of m.ideas) {
+      const i = st.ideas.findIndex(x => x.id === n.id);
+      if (i < 0) st.ideas.push(n); else if (n.updated > st.ideas[i].updated) st.ideas[i] = n;
     }
     for (const n of m.notes) {
       const i = st.notes.findIndex(x => x.id === n.id);
@@ -523,7 +545,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
