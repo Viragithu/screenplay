@@ -280,6 +280,8 @@ function homeMenu() {
       ['💾', 'پشتیبان‌گیری (ذخیره‌ی فایل)', () => { close(); doBackup(); }],
       ['📂', 'بازگردانی از فایل پشتیبان', () => { close(); doRestore(); }],
       ['✍️', 'نام تو (روی خروجی PDF)', () => { close(); editAuthor(); }],
+      hasPin() ? ['🔒', 'عوض کردن یا برداشتن رمز ورود', () => { close(); pinManage(); }]
+        : ['🔒', 'گذاشتن رمز ورود', () => { close(); pinSetup(); }],
     ]));
     const n = S.scripts.length;
     b.append(h('div', { class: 'mut sm', style: { textAlign: 'center' } },
@@ -288,6 +290,109 @@ function homeMenu() {
       S.settings.lastBackup ? h('div', null, 'آخرین پشتیبان: ' + C.relTime(S.settings.lastBackup)) : null));
   });
 }
+/* ================= رمز ورود ================= */
+// رمز ۴ رقمی؛ فقط «هش» آن (با نمک تصادفی) ذخیره می‌شود.
+const PIN_LEN = 4, LOCK_AFTER = 60 * 1000;
+const hasPin = () => !!(S.settings.pin && S.settings.pin.h);
+async function pinHash(pin, salt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const pinOk = async pin => hasPin() && (await pinHash(pin, S.settings.pin.s)) === S.settings.pin.h;
+/* صفحه‌کلید عددی؛ onPin(pin) → true یعنی تمام، رشته یعنی پیام خطا */
+function pinPad(title, sub, onPin) {
+  let val = '', busy = false;
+  const titleEl = h('b', { class: 'ptitle' }, title), subEl = h('div', { class: 'psub' }, sub || '');
+  const dots = h('div', { class: 'pdots' });
+  const msg = h('div', { class: 'pmsg' });
+  const draw = () => { dots.innerHTML = ''; for (let i = 0; i < PIN_LEN; i++) dots.append(h('i', { class: i < val.length ? 'on' : '' })); };
+  const press = async k => {
+    if (busy) return;
+    if (k === 'del') { val = val.slice(0, -1); draw(); return; }
+    if (val.length >= PIN_LEN) return;
+    val += k; msg.textContent = ''; draw();
+    if (val.length === PIN_LEN) {
+      busy = true;
+      const r = await onPin(val);
+      busy = false;
+      if (r === true) return;
+      msg.textContent = typeof r === 'string' ? r : 'اشتباه بود';
+      el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+      val = ''; draw();
+    }
+  };
+  const keys = h('div', { class: 'pkeys', dir: 'ltr' });
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].forEach(k => keys.append(k === '' ? h('span') :
+    h('button', { class: k === 'del' ? 'pdel' : '', onclick: () => press(k), 'aria-label': k === 'del' ? 'پاک کردن' : k }, k === 'del' ? '⌫' : C.fa(k))));
+  const el = h('div', { class: 'ppad' }, titleEl, subEl, dots, msg, keys);
+  el.press = press;
+  el.setTitle = (t, st) => { titleEl.textContent = t; subEl.textContent = st || ''; val = ''; msg.textContent = ''; draw(); };
+  draw();
+  return el;
+}
+let lockEl = null, fails = 0, waitUntil = 0;
+function showLock() {
+  if (!hasPin() || lockEl) return;
+  if (document.activeElement) document.activeElement.blur();
+  const pad = pinPad('رمز ورود', 'برنامه‌ی سناریو', async pin => {
+    if (Date.now() < waitUntil) return 'چند لحظه صبر کن… (' + C.fa(Math.ceil((waitUntil - Date.now()) / 1000)) + ' ثانیه)';
+    if (await pinOk(pin)) { fails = 0; hideLock(); return true; }
+    fails++;
+    if (fails >= 5) { waitUntil = Date.now() + 30000 * Math.pow(2, Math.min(4, fails - 5)); return 'چند بار اشتباه شد؛ ' + C.fa(Math.round((waitUntil - Date.now()) / 1000)) + ' ثانیه صبر کن'; }
+    return 'اشتباه بود';
+  });
+  const forgot = h('button', { class: 'pforgot', onclick: () => { forgotMsg.hidden = !forgotMsg.hidden; } }, 'رمز رو فراموش کردی؟');
+  const forgotMsg = h('div', { class: 'pforgotmsg', hidden: true }, 'برای امنیت، راهی برای دور زدن رمز نیست. اگه فایل پشتیبان داری: برنامه رو از صفحه‌ی اصلی آیفون پاک کن، دوباره از Safari به صفحه‌ی اصلی اضافه کن و از منوی ⋯ «بازگردانی» رو بزن.');
+  lockEl = h('div', { id: 'lock' }, h('img', { src: 'icon-192.png', alt: '', class: 'plogo' }), pad, forgot, forgotMsg);
+  document.addEventListener('keydown', lockKeys);
+  lockEl.pad = pad;
+  document.body.append(lockEl);
+}
+function lockKeys(e) {
+  if (!lockEl) return;
+  const k = C.toEnDigits(e.key);
+  if (/^[0-9]$/.test(k)) { e.preventDefault(); lockEl.pad.press(k); }
+  else if (e.key === 'Backspace') { e.preventDefault(); lockEl.pad.press('del'); }
+}
+function hideLock() { if (lockEl) { lockEl.remove(); lockEl = null; document.removeEventListener('keydown', lockKeys); } }
+// وقتی برنامه به پس‌زمینه می‌رود محتوا پوشانده شود؛ اگر بیش از یک دقیقه دور بودی، قفل شود
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (!hasPin()) return;
+  const cover = document.getElementById('cover');
+  if (document.hidden) { hiddenAt = Date.now(); if (!cover) document.body.append(h('div', { id: 'cover' }, h('img', { src: 'icon-192.png', alt: '' }))); }
+  else { if (cover) cover.remove(); if (hiddenAt && Date.now() - hiddenAt > LOCK_AFTER) showLock(); }
+});
+function pinSetup(afterVerify) {
+  sheet(afterVerify ? 'رمز تازه' : 'گذاشتن رمز ورود', (b, close) => {
+    let first = '';
+    const pad = pinPad('یه رمز ۴ رقمی انتخاب کن', '', async pin => {
+      if (!first) { first = pin; pad.setTitle('یه بار دیگه همون رمز رو بزن'); return true; }
+      if (pin !== first) { first = ''; pad.setTitle('یه رمز ۴ رقمی انتخاب کن'); return 'دو تا رمز یکی نبودن؛ از اول'; }
+      const salt = C.uid() + C.uid();
+      S.settings.pin = { s: salt, h: await pinHash(pin, salt) }; save();
+      close(); toast('رمز ورود گذاشته شد 🔒', null, null, 3000);
+      return true;
+    });
+    b.append(pad, h('div', { class: 'mut sm', style: { textAlign: 'center', marginTop: '10px' } },
+      'رمز جلوی باز شدن برنامه رو می‌گیره. اگه فراموشش کنی، تنها راه پاک کردن برنامه و برگردوندن از پشتیبانه؛ پس حتماً پشتیبان داشته باش.'));
+  });
+}
+function pinManage() {
+  sheet('رمز ورود', (b, close) => {
+    const pad = pinPad('اول رمز فعلی رو بزن', '', async pin => {
+      if (!(await pinOk(pin))) return 'اشتباه بود';
+      b.innerHTML = '';
+      b.append(menu([
+        ['🔁', 'عوض کردن رمز', () => { close(); setTimeout(() => pinSetup(true), 230); }],
+        ['🔓', 'برداشتن رمز', () => { delete S.settings.pin; save(); close(); toast('رمز ورود برداشته شد'); }, 'red'],
+      ]));
+      return true;
+    });
+    b.append(pad);
+  });
+}
+
 function editAuthor() {
   sheet('نام تو', (b, close) => {
     const i = h('input', { value: S.settings.author || '', placeholder: 'مثلاً: حسن میلاسی' });
@@ -1195,7 +1300,8 @@ function exportText() {
 }
 function doBackup() {
   const d = new Date(), stamp = C.todayJ().replace(/-/g, '');
-  const blob = new Blob([JSON.stringify({ app: 'screenplay', at: d.toISOString(), ...S })], { type: 'application/json' });
+  const settings = Object.assign({}, S.settings); delete settings.pin;
+  const blob = new Blob([JSON.stringify({ app: 'screenplay', at: d.toISOString(), ...S, settings })], { type: 'application/json' });
   shareFile(blob, 'پشتیبان-سناریو-' + stamp + '.json').then(r => {
     // در برنامه‌ی نصب‌شده روی آیفون، دانلود معمولاً جایی ذخیره نمی‌شود؛ فقط اشتراک موفق حساب است
     if (r === 'shared' || (r === 'downloaded' && !navigator.standalone)) { S.settings.lastBackup = Date.now(); save(); if (!location.hash || location.hash === '#/') route(); }
@@ -1309,6 +1415,7 @@ async function renderPdf(s, onProg) {
 
 /* ================= شروع ================= */
 S = load();
+showLock();
 if (!localStorage.getItem(KEY)) save();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 document.addEventListener('visibilitychange', () => { if (document.hidden) commit(true); });
