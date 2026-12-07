@@ -154,27 +154,34 @@
     return s;
   }
   /* ادغام فایل پشتیبان با داده‌های فعلی: هر سناریو با id یکسان، نسخه‌ی تازه‌تر می‌ماند. */
+  const isBackup = d => !!d && typeof d === 'object' && !Array.isArray(d) && (Array.isArray(d.scripts) || Array.isArray(d.clients));
   function mergeBackup(st, data) {
-    const m = migrate(data && (data.scripts || data.clients) ? data : { scripts: Array.isArray(data) ? data : [data] });
-    let added = 0, updated = 0;
+    if (!isBackup(data)) throw new Error('not a backup');
+    const m = migrate(data);
+    let added = 0, updated = 0, other = 0;
+    // مشتری‌های پیش‌فرضِ دست‌نخورده‌ی نصب تازه (هم‌نام، بدون سناریو و یادداشت) جایشان را به نسخه‌ی پشتیبان می‌دهند
+    const used = id => st.scripts.some(x => x.clientId === id) || st.notes.some(x => x.clientId === id);
     for (const c of m.clients) {
-      const i = st.clients.findIndex(x => x.id === c.id);
+      let i = st.clients.findIndex(x => x.id === c.id);
+      if (i < 0) { const j = st.clients.findIndex(x => x.name === c.name && !used(x.id)); if (j >= 0) { st.clients[j] = c; continue; } }
       if (i < 0) st.clients.push(c); else if (c.updated > st.clients[i].updated) st.clients[i] = c;
     }
-    for (const n of m.ideas) {
-      const i = st.ideas.findIndex(x => x.id === n.id);
-      if (i < 0) st.ideas.push(n); else if (n.updated > st.ideas[i].updated) st.ideas[i] = n;
-    }
-    for (const n of m.notes) {
-      const i = st.notes.findIndex(x => x.id === n.id);
-      if (i < 0) st.notes.push(n); else if (n.updated > st.notes[i].updated) st.notes[i] = n;
-    }
-    const inc = m.scripts;
-    for (const s of inc) {
+    const mergeList = (list, inc) => {
+      for (const n of inc) {
+        const i = list.findIndex(x => x.id === n.id);
+        if (i < 0) { list.push(n); other++; } else if (n.updated > list[i].updated) { list[i] = n; other++; }
+      }
+    };
+    mergeList(st.ideas, m.ideas);
+    mergeList(st.notes, m.notes);
+    for (const s of m.scripts) {
       const i = st.scripts.findIndex(x => x.id === s.id);
       if (i < 0) { st.scripts.push(s); added++; } else if (s.updated > st.scripts[i].updated) { st.scripts[i] = s; updated++; }
     }
-    return { added, updated };
+    // تنظیماتی که هنوز خالی‌اند از پشتیبان پر می‌شوند
+    const ds = data.settings && typeof data.settings === 'object' ? data.settings : {};
+    for (const k of ['author', 'tpSpeed', 'tpSize', 'fs', 'lastBackup']) if (ds[k] != null && (st.settings[k] == null || st.settings[k] === '')) st.settings[k] = ds[k];
+    return { added, updated, other };
   }
 
   /* ---------- رفتار کلید Enter ---------- */

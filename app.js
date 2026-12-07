@@ -6,13 +6,24 @@ const KEY = 'screenplay_v1';
 let S;
 
 /* ---------- ذخیره‌سازی ---------- */
+let loadError = false;
 function load() {
-  try { const r = localStorage.getItem(KEY); if (r) return C.migrate(JSON.parse(r)); } catch (e) { /* خراب بود: از نو */ }
+  let r = null;
+  try { r = localStorage.getItem(KEY); if (r) return C.migrate(JSON.parse(r)); }
+  catch (e) {
+    // داده‌ی قبلی خوانده نشد: یک نسخه کنار بگذار که با ذخیره‌ی بعدی از بین نرود
+    loadError = true;
+    try { if (r) localStorage.setItem(KEY + '_broken_' + Date.now(), r); } catch (e2) { /* جا نبود */ }
+  }
   return C.migrate(null);
 }
+let saveWarnAt = 0;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
-  catch (e) { toast('ذخیره نشد! حافظه‌ی دستگاه پر است.'); return false; }
+  catch (e) {
+    if (Date.now() - saveWarnAt > 15000) { saveWarnAt = Date.now(); toast('ذخیره نشد! حافظه‌ی گوشی پر است. یه پشتیبان بگیر و جا باز کن.', null, null, 8000); }
+    return false;
+  }
 }
 
 /* ---------- ابزار ساخت صفحه ---------- */
@@ -43,24 +54,45 @@ const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/s
 const ib = (name, onclick, title) => h('button', { class: 'ib', onclick, 'aria-label': title || name }, typeof name === 'string' && ICON[name] ? icon(name) : name);
 
 let tt;
-function toast(msg, undo, label) {
+function toast(msg, undo, label, ms) {
   const el = $('#toast'); el.innerHTML = ''; el.append(h('span', null, msg));
   if (undo) el.append(h('button', { onclick: () => { undo(); el.classList.remove('on'); } }, label || 'برگردان'));
-  el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), undo ? 7000 : 2400);
+  el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), ms || (undo ? 7000 : 2400));
 }
+let openSheetSavers = [];
 function sheet(title, build) {
   const body = h('div');
-  const close = () => { ov.classList.remove('open'); setTimeout(() => ov.remove(), 220); };
+  let closed = false, onClose = null;
+  const vv = window.visualViewport;
+  const fit = () => { if (!vv) return; ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };
+  const close = () => {
+    if (closed) return; closed = true;
+    if (onClose) { onClose(); openSheetSavers = openSheetSavers.filter(f => f !== onClose); }
+    ov.style.pointerEvents = 'none'; // ضربه‌ی دوم چیزی را دوباره نسازد
+    if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+    ov.classList.remove('open'); setTimeout(() => ov.remove(), 220);
+  };
   const ov = h('div', { class: 'ov', onclick: e => { if (e.target === ov) close(); } },
     h('div', { class: 'sheet' }, h('div', { class: 'sh-head' }, h('b', null, title), h('button', { class: 'x', onclick: close, 'aria-label': 'بستن' }, '✕')), body));
-  build(body, close);
+  // build می‌تواند تابعی برگرداند که موقع بسته شدن (به هر شکلی) یا رفتن برنامه به پس‌زمینه اجرا شود
+  const r = build(body, close);
+  if (typeof r === 'function') { onClose = r; openSheetSavers.push(r); }
   $('#sheets').append(ov);
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
   requestAnimationFrame(() => ov.classList.add('open'));
   return close;
 }
 const menu = items => h('div', { class: 'menu' }, items.filter(Boolean).map(([ic, label, fn, cls]) => h('button', { class: cls || '', onclick: fn }, h('i', null, ic), label)));
 const field = (label, input, ...extra) => h('div', { class: 'field' }, h('label', null, label), input, ...extra);
-function autoGrow(ta) { const f = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 3) + 'px'; }; ta.addEventListener('input', f); requestAnimationFrame(f); return ta; }
+function autoGrow(ta) {
+  const f = () => {
+    const y = window.scrollY, sc = ta.closest('.sheet'), sy = sc ? sc.scrollTop : 0;
+    ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 3) + 'px';
+    if (window.scrollY !== y) window.scrollTo(0, y); // iOS موقع کوتاه شدن لحظه‌ای، صفحه را بالا نپراند
+    if (sc && sc.scrollTop !== sy) sc.scrollTop = sy;
+  };
+  ta.addEventListener('input', f); requestAnimationFrame(f); return ta;
+}
 
 const getScript = id => S.scripts.find(s => s.id === id);
 const getClient = id => S.clients.find(c => c.id === id);
@@ -78,6 +110,7 @@ function statusPills(s) {
 
 /* ---------- مسیر صفحه‌ها (#/ ، #/c/ID ، #/s/ID) ---------- */
 function route() {
+  if (tpClose) tpClose();
   const m = location.hash.match(/^#\/(c|s)\/(.+)$/);
   leaveEditor();
   window.scrollTo(0, 0);
@@ -95,6 +128,7 @@ function viewHome() {
   const app = $('#app'); app.innerHTML = '';
   app.append(h('div', { class: 'bar' }, h('h1', null, 'مشتری‌ها'), ib('more', homeMenu, 'منو')));
 
+  if (loadError) app.append(h('div', { class: 'warnbox' }, h('span', { style: { flex: 1 } }, 'داده‌های قبلی برنامه خوانده نشد. یه نسخه‌ش کنار گذاشته شده. اگه فایل پشتیبان داری، از منوی ⋯ «بازگردانی» رو بزن.')));
   const lastB = S.settings.lastBackup || 0;
   if (S.scripts.length >= 3 && Date.now() - lastB > 14 * 864e5) {
     app.append(h('div', { class: 'warnbox' }, h('span', { style: { flex: 1 } }, lastB ? 'بیش از دو هفته است که پشتیبان نگرفته‌ای.' : 'هنوز از سناریوها پشتیبان نگرفته‌ای. اگر گوشی عوض شود یا برنامه پاک شود، همه‌چیز از بین می‌رود.'),
@@ -160,16 +194,22 @@ function ideaBox() {
 function ideaSheet(n) {
   sheet(n ? 'ایده' : 'ایده‌ی تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 4, placeholder: 'هر چی به ذهنت رسید بنویس…' }, n ? n.text : ''));
+    let idea = n, gone = false;
+    const persist = () => {
+      const t = ta.value.trim();
+      if (gone || !t) return false;
+      if (!idea) { idea = C.newIdea(t); S.ideas.push(idea); return true; }
+      if (t !== idea.text) { idea.text = t; idea.updated = Date.now(); return true; }
+      return false;
+    };
+    const isNew = !n;
+    const saver = bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'ایده ذخیره شد' : 'ذخیره شد'); } } };
     b.append(ta);
     if (!n) {
-      b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => {
-        const t = ta.value.trim(); if (!t) { ta.focus(); return; }
-        S.ideas.push(C.newIdea(t)); save(); close(); route(); toast('ایده ذخیره شد');
-      } }, 'ذخیره'));
+      b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
       setTimeout(() => ta.focus(), 250);
-      return;
+      return saver;
     }
-    const keep = () => { const t = ta.value.trim(); if (t && t !== n.text) { n.text = t; n.updated = Date.now(); } return t; };
     let cid = '';
     const chips = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
     const actions = h('div', { class: 'btns', style: { marginTop: '4px' } });
@@ -180,9 +220,9 @@ function ideaSheet(n) {
       actions.style.display = cid ? '' : 'none';
     };
     const move = asScript => {
-      const t = keep(); if (!t || !cid) return;
+      const t = ta.value.trim(); if (!t || !cid) return;
       const c = getClient(cid);
-      S.ideas = S.ideas.filter(x => x !== n);
+      gone = true; S.ideas = S.ideas.filter(x => x !== n);
       if (asScript) { const sc = C.scriptFromIdea(t, cid); S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + c.name); }
       else { S.notes.push(C.newNote(cid, t)); save(); close(); route(); toast('به یادداشت‌های ' + c.name + ' رفت'); }
     };
@@ -190,11 +230,12 @@ function ideaSheet(n) {
     drawChips();
     b.append(h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', null, 'بفرست برای مشتری'), chips), actions);
     b.append(h('div', { class: 'btns', style: { marginTop: '14px' } },
-      h('button', { class: 'btn sec', onclick: () => { keep(); save(); close(); route(); } }, 'ذخیره و بستن'),
+      h('button', { class: 'btn sec', onclick: () => close() }, 'ذخیره و بستن'),
       h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
-        const i = S.ideas.indexOf(n); S.ideas.splice(i, 1); save(); close(); route();
-        toast('ایده حذف شد', () => { S.ideas.splice(i, 0, n); save(); route(); });
+        gone = true; const i = S.ideas.indexOf(n); if (i >= 0) S.ideas.splice(i, 1); save(); close(); route();
+        toast('ایده حذف شد', () => { if (!S.ideas.includes(n)) S.ideas.splice(Math.min(i, S.ideas.length), 0, n); save(); route(); });
       } }, 'حذف')));
+    return saver;
   });
 }
 
@@ -294,18 +335,31 @@ function editClient(c) {
 }
 function deleteClient(c) {
   const mine = S.scripts.filter(s => s.clientId === c.id);
+  const notes = S.notes.filter(n => n.clientId === c.id);
   sheet('حذف «' + c.name + '»؟', (b, close) => {
-    b.append(h('p', null, mine.length ? C.fa(mine.length) + ' سناریوی این مشتری چه شود؟' : 'این مشتری سناریویی ندارد.'));
-    const doDel = withScripts => {
-      const snapC = S.clients.slice(), snapS = S.scripts.slice(), snapN = S.notes.slice(), moved = mine.map(s => [s, s.clientId]);
-      S.clients = S.clients.filter(x => x !== c);
+    const parts = [mine.length ? C.fa(mine.length) + ' سناریو' : '', notes.length ? C.fa(notes.length) + ' یادداشت' : ''].filter(Boolean);
+    b.append(h('p', null, parts.length ? 'این مشتری ' + parts.join(' و ') + ' داره. چی کارشون کنم؟' : 'این مشتری سناریو یا یادداشتی نداره.'));
+    if (parts.length) b.append(h('p', { class: 'mut sm' }, '«نگه دار»: سناریوها می‌رن توی «بدون مشتری» و یادداشت‌ها توی صندوق ایده.'));
+    const doDel = keep => {
+      const ci = S.clients.indexOf(c), madeIdeas = [];
+      S.clients.splice(ci, 1);
       S.notes = S.notes.filter(n => n.clientId !== c.id);
-      if (withScripts) S.scripts = S.scripts.filter(s => s.clientId !== c.id); else mine.forEach(s => { s.clientId = ''; });
+      if (keep) {
+        mine.forEach(s => { s.clientId = ''; });
+        notes.forEach(n => { const i = C.newIdea(c.name + ': ' + n.text); i.created = n.created; madeIdeas.push(i); S.ideas.push(i); });
+      } else S.scripts = S.scripts.filter(s => s.clientId !== c.id);
       save(); close(); go('#/');
-      toast('«' + c.name + '» حذف شد', () => { S.clients = snapC; S.scripts = snapS; S.notes = snapN; moved.forEach(([s, id]) => { s.clientId = id; }); save(); route(); });
+      // برگرداندن دقیق: فقط همین‌ها برمی‌گردند و چیزی که در این فاصله ساخته شده دست نمی‌خورد
+      toast('«' + c.name + '» حذف شد', () => {
+        if (!S.clients.includes(c)) S.clients.splice(Math.min(ci, S.clients.length), 0, c);
+        mine.forEach(s => { s.clientId = c.id; if (!S.scripts.includes(s)) S.scripts.push(s); });
+        notes.forEach(n => { if (!S.notes.includes(n)) S.notes.push(n); });
+        S.ideas = S.ideas.filter(i => !madeIdeas.includes(i));
+        save(); route();
+      });
     };
-    if (mine.length) b.append(h('div', { class: 'btns' }, h('button', { class: 'btn sec', onclick: () => doDel(false) }, 'نگه دار (بدون مشتری)'), h('button', { class: 'btn red', onclick: () => doDel(true) }, 'آن‌ها هم حذف شوند')));
-    else b.append(h('button', { class: 'btn red', onclick: () => doDel(true) }, 'حذف'));
+    if (parts.length) b.append(h('div', { class: 'btns' }, h('button', { class: 'btn sec', onclick: () => doDel(true) }, 'نگه دار'), h('button', { class: 'btn red', onclick: () => doDel(false) }, 'همه حذف شوند')));
+    else b.append(h('button', { class: 'btn red', onclick: () => doDel(false) }, 'حذف'));
   });
 }
 
@@ -327,7 +381,8 @@ function viewClient(id) {
     if (t === 'notes') { buildNotes(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }
-  const f = filt[id] || 'all';
+  let f = filt[id] || 'all';
+  if (f !== 'all' && !mine.some(s => s.status === f)) f = filt[id] = 'all';
   const chips = h('div', { class: 'chips' });
   const opts = [['all', 'همه', mine.length]].concat(C.STATUS.map(x => [x.k, x.label, mine.filter(s => s.status === x.k).length]));
   for (const [k, label, n] of opts) {
@@ -420,22 +475,26 @@ function noteDate(ts) {
 function noteSheet(c, n) {
   sheet(n ? 'یادداشت' : 'یادداشت تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…' }, n ? n.text : ''));
-    const saveIt = () => {
+    let note = n, gone = false;
+    // متن همیشه نگه داشته می‌شود: با دکمه‌ی ذخیره، با بستن، یا وقتی برنامه به پس‌زمینه می‌رود
+    const persist = () => {
       const t = ta.value.trim();
-      if (!t) { ta.focus(); return; }
-      if (n) { if (t !== n.text) { n.text = t; n.updated = Date.now(); } }
-      else S.notes.push(C.newNote(c.id, t));
-      save(); close(); viewClient(c.id); toast(n ? 'ذخیره شد' : 'یادداشت جدا ذخیره شد');
+      if (gone || !t) return false;
+      if (!note) { note = C.newNote(c.id, t); S.notes.push(note); return true; }
+      if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
+      return false;
     };
-    b.append(ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: saveIt }, 'ذخیره'));
+    b.append(ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (n) {
       b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
-        h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(n.text); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
+        h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
         h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
-          const i = S.notes.indexOf(n); S.notes.splice(i, 1); save(); close(); viewClient(c.id);
-          toast('یادداشت حذف شد', () => { S.notes.splice(i, 0, n); save(); viewClient(c.id); });
+          gone = true; const i = S.notes.indexOf(n); if (i >= 0) S.notes.splice(i, 1); save(); close(); route();
+          toast('یادداشت حذف شد', () => { if (!S.notes.includes(n)) S.notes.splice(Math.min(i, S.notes.length), 0, n); save(); route(); });
         } }, 'حذف')));
     } else setTimeout(() => ta.focus(), 250);
+    const isNew = !n;
+    return bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'یادداشت جدا ذخیره شد' : 'ذخیره شد'); } } };
   });
 }
 function newScriptSheet(clientId, due) {
@@ -477,7 +536,7 @@ function drawEditorPage() {
   app.append(h('div', { class: 'bar' }, ib('back', () => back(c ? '#/c/' + c.id : '#/'), 'برگشت'),
     h('button', { class: 'ttl', onclick: () => setTab('info') }, s.title),
     tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null,
-    tab === 'script' ? ib('🎤', teleprompter, 'تله‌پرامپتر') : null, ib('more', editorMenu, 'منو')));
+    tab === 'script' && s.mode !== 'film' ? ib('🎤', teleprompter, 'تله‌پرامپتر') : null, ib('more', editorMenu, 'منو')));
   const seg = h('div', { class: 'seg' });
   [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
@@ -636,7 +695,8 @@ function datePicker(val, onChange) {
   d.append(h('option', { value: '' }, 'روز')); m.append(h('option', { value: '' }, 'ماه')); y.append(h('option', { value: '' }, 'سال'));
   for (let i = 1; i <= 31; i++) d.append(h('option', { value: i }, C.fa(i)));
   C.MONTHS.forEach((n, i) => m.append(h('option', { value: i + 1 }, n)));
-  for (let i = t.jy - 1; i <= t.jy + 2; i++) y.append(h('option', { value: i }, C.fa(i)));
+  const y0 = Math.min(t.jy - 1, v ? v.jy : t.jy), y1 = Math.max(t.jy + 2, v ? v.jy : t.jy);
+  for (let i = y0; i <= y1; i++) y.append(h('option', { value: i }, C.fa(i)));
   if (v) { d.value = v.jd; m.value = v.jm; y.value = v.jy; }
   const lab = h('div', { class: 'count', style: { textAlign: 'right' } });
   const ch = () => {
@@ -702,6 +762,7 @@ function feedbackBox(app) {
 }
 
 /* ---------- تله‌پرامپتر: متن درشت که خودش بالا می‌رود ---------- */
+let tpClose = null;
 function teleprompter() {
   commit();
   const lines = C.promptLines(cur);
@@ -738,8 +799,13 @@ function teleprompter() {
   playB.addEventListener('click', () => setPlay(!playing));
   sc.addEventListener('click', () => setPlay(!playing));
   // صفحه موقع ضبط خاموش نشود
-  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {});
+  const getLock = () => { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {}); };
+  const onVis = () => { if (document.hidden) setPlay(false); else getLock(); };
+  document.addEventListener('visibilitychange', onVis);
+  getLock();
+  tpClose = closeTp;
   function closeTp() {
+    tpClose = null; document.removeEventListener('visibilitychange', onVis);
     setPlay(false); if (lock) lock.release().catch(() => {});
     st.tpSpeed = speed; st.tpSize = size; save(); ov.remove();
   }
@@ -839,7 +905,8 @@ function buildEditor(app) {
   placeBar();
   onSel();
   // سناریوی تازه: مستقیم برو سر نوشتن
-  if (cur.blocks.length === 1 && !cur.blocks[0].x) setTimeout(() => { ed.focus(); setCaret(ed.firstChild, 0); }, 300);
+  const me = cur;
+  if (cur.blocks.length === 1 && !cur.blocks[0].x) setTimeout(() => { if (!ed || cur !== me || !ed.firstChild) return; ed.focus(); setCaret(ed.firstChild, 0); }, 300);
 }
 function leaveEditor() {
   flushSoon();
@@ -865,8 +932,8 @@ function keepCaretVisible() {
   let rect = c.range.getBoundingClientRect();
   if (!rect || (!rect.top && !rect.bottom)) rect = c.b.getBoundingClientRect();
   const vv = window.visualViewport;
-  const visBottom = (vv ? vv.height + vv.offsetTop : window.innerHeight) - (vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0);
-  const tbTop = tb.getBoundingClientRect().top;
+  const visBottom = vv ? vv.height + vv.offsetTop : window.innerHeight;
+  const tbTop = tb.getBoundingClientRect().top; // نوار پایین خودش بالای کیبورد نشسته
   const limit = Math.min(visBottom, tbTop) - 12;
   if (rect.bottom > limit) window.scrollBy(0, rect.bottom - limit);
   const barH = $('.bar') ? $('.bar').getBoundingClientRect().bottom : 0;
@@ -1034,7 +1101,8 @@ function markDirty() {
 // قبل از هر تغییر ساختاری، تایپ‌های اخیر را در تاریخچه ثبت کن تا واگرد آن‌ها را گم نکند
 function flushHist() { if (snapPending) { clearTimeout(snapT); snapPending = false; pushHist(); } }
 function change(structural) { markDirty(); if (structural) { clearTimeout(snapT); snapPending = false; pushHist(); } onSel(); }
-function commit() {
+function commit(bg) {
+  if (bg) openSheetSavers.forEach(f => f(true));
   flushSoon();
   clearTimeout(saveT);
   if (!dirty || !ed || !cur) return;
@@ -1113,13 +1181,13 @@ const fileName = (s, ext) => (s.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || '
 async function shareFile(blob, name) {
   const f = new File([blob], name, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await navigator.share({ files: [f] }); return true; }
+    try { await navigator.share({ files: [f] }); return 'shared'; }
     catch (e) { if (e && e.name === 'AbortError') return false; }
   }
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  return true;
+  return 'downloaded';
 }
 function exportText() {
   commit();
@@ -1128,7 +1196,11 @@ function exportText() {
 function doBackup() {
   const d = new Date(), stamp = C.todayJ().replace(/-/g, '');
   const blob = new Blob([JSON.stringify({ app: 'screenplay', at: d.toISOString(), ...S })], { type: 'application/json' });
-  shareFile(blob, 'پشتیبان-سناریو-' + stamp + '.json').then(ok => { if (ok) { S.settings.lastBackup = Date.now(); save(); if (!location.hash || location.hash === '#/') route(); } });
+  shareFile(blob, 'پشتیبان-سناریو-' + stamp + '.json').then(r => {
+    // در برنامه‌ی نصب‌شده روی آیفون، دانلود معمولاً جایی ذخیره نمی‌شود؛ فقط اشتراک موفق حساب است
+    if (r === 'shared' || (r === 'downloaded' && !navigator.standalone)) { S.settings.lastBackup = Date.now(); save(); if (!location.hash || location.hash === '#/') route(); }
+    else if (r === 'downloaded') toast('اگه فایل ذخیره نشد، از Safari باز کن و دوباره پشتیبان بگیر.', null, null, 6000);
+  });
 }
 function doRestore() {
   const inp = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
@@ -1138,8 +1210,8 @@ function doRestore() {
       const data = JSON.parse(await f.text());
       const r = C.mergeBackup(S, data);
       save(); route();
-      toast(C.fa(r.added) + ' سناریوی تازه و ' + C.fa(r.updated) + ' به‌روزرسانی شد');
-    } catch (e) { toast('این فایل پشتیبان سالم نیست.'); }
+      toast('بازگردانی شد: ' + C.fa(r.added) + ' سناریوی تازه، ' + C.fa(r.updated) + ' به‌روزشده' + (r.other ? '، ' + C.fa(r.other) + ' یادداشت و ایده' : ''), null, null, 5000);
+    } catch (e) { toast('این فایل، پشتیبان برنامه‌ی سناریو نیست یا خراب است.', null, null, 5000); }
   });
   document.body.append(inp); inp.click();
 }
@@ -1239,12 +1311,20 @@ async function renderPdf(s, onProg) {
 S = load();
 if (!localStorage.getItem(KEY)) save();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-document.addEventListener('visibilitychange', () => { if (document.hidden) commit(); });
-window.addEventListener('pagehide', commit);
+document.addEventListener('visibilitychange', () => { if (document.hidden) commit(true); });
+window.addEventListener('pagehide', () => commit(true));
 route();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // نسخه‌ی تازه که نصب شد، یک بار صفحه را تازه کن تا گوشی نسخه‌ی جدید را نشان دهد
   const hadCtl = !!navigator.serviceWorker.controller; let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded) { reloaded = true; commit(); location.reload(); } });
+  const busy = () => document.querySelector('#sheets .ov, .tp') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || (document.activeElement && document.activeElement.isContentEditable);
+  const doReload = () => { if (reloaded) return; reloaded = true; commit(true); location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtl || reloaded) return;
+    if (!busy()) { doReload(); return; }
+    // وسط کار است: وقتی برنامه به پس‌زمینه رفت یا کار تمام شد، تازه کن
+    document.addEventListener('visibilitychange', () => { if (document.hidden) doReload(); });
+    const t = setInterval(() => { if (!busy()) { clearInterval(t); setTimeout(() => { if (!busy()) doReload(); }, 1500); } }, 3000);
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
