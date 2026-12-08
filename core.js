@@ -25,7 +25,7 @@
   const COLORS = ['#0f766e', '#7c3aed', '#db2777', '#ea580c', '#2563eb', '#65a30d', '#0891b2', '#b45309'];
   function newClient(name, color) {
     const now = Date.now();
-    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', tags: '', created: now, updated: now };
+    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', tags: '', brand: {}, quota: {}, created: now, updated: now };
   }
   /* ---------- سناریوی ساده: قلاب، بدنه، دعوت به اقدام ---------- */
   const PARTS = [
@@ -101,9 +101,33 @@
     if (!o.beats.some(beatHas)) o.beats = simpleBeats();
     return o;
   }
+  /* ---------- پرونده‌ی برند هر مشتری ---------- */
+  const BRAND = [
+    { k: 'tone', label: 'لحن و شخصیت برند', ph: 'مثلاً: صمیمی ولی حرفه‌ای، «شما» نه «تو»، شوخی کم' },
+    { k: 'audience', label: 'مخاطب', ph: 'مثلاً: خانم‌های ۲۵ تا ۴۵ سال، دنبال مراقبت پوست' },
+    { k: 'dos', label: 'بایدها', ph: 'مثلاً: اسم دکتر همیشه کامل، آخر ویدیو آیدی پیج' },
+    { k: 'donts', label: 'نبایدها و کلمه‌های ممنوع', ph: 'مثلاً: قیمت نگو، کلمه‌ی «ارزان» ممنوع' },
+    { k: 'look', label: 'رنگ‌ها، فونت و ظاهر', ph: 'مثلاً: سفید و طلایی، لوگو گوشه‌ی پایین' },
+    { k: 'info', label: 'اطلاعات ثابت (برای کپشن)', ph: 'آدرس، شماره‌ی تماس، سایت، ساعت کاری…' },
+  ];
+  const hasBrand = c => !!c && BRAND.some(f => (c.brand[f.k] || '').trim());
+  /* ---------- سهمیه‌ی ماهانه: محتوای هر ماه بر اساس موعد (بی‌موعدها: ماه ساخته شدن) ---------- */
+  const monthOf = (sc, now) => (sc.due || todayJ(sc.created)).slice(0, 7);
+  function quotaStatus(st, c, ym, now) {
+    ym = ym || todayJ(now).slice(0, 7);
+    return KINDS.filter(k => c.quota[k] > 0).map(k => {
+      const list = st.scripts.filter(x => x.clientId === c.id && x.kind === k && monthOf(x) === ym);
+      const done = list.filter(x => x.status === 'shot' || x.status === 'done').length;
+      return { kind: k, target: c.quota[k], done, total: list.length };
+    });
+  }
   function cleanClient(c) {
     const o = Object.assign(newClient(), c && typeof c === 'object' ? c : {});
     for (const k of ['name', 'handle', 'color', 'notes', 'tags']) o[k] = String(o[k] == null ? '' : o[k]);
+    const b = o.brand && typeof o.brand === 'object' ? o.brand : {};
+    o.brand = {}; for (const f of BRAND) o.brand[f.k] = String(b[f.k] == null ? '' : b[f.k]);
+    const q = o.quota && typeof o.quota === 'object' ? o.quota : {};
+    o.quota = {}; for (const k of KINDS) { const n = Math.floor(+toEnDigits(q[k] == null ? 0 : q[k])); if (n > 0) o.quota[k] = Math.min(n, 999); }
     if (!o.name.trim()) o.name = 'بی‌نام';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
@@ -560,6 +584,8 @@
     const L = ['گزارش ' + MONTHS[jm - 1] + ' ' + fa(jy) + ' — ' + c.name, ''];
     L.push('محتوای برنامه‌ریزی‌شده: ' + fa(list.length));
     for (const x of STATUS) { const n = count(x.k); if (n) L.push(x.label + ': ' + fa(n)); }
+    const qs = c.quota ? quotaStatus(st, c, jy + '-' + pad(jm)) : [];
+    if (qs.length) { L.push('', 'قرارداد ماهانه:'); qs.forEach(q => L.push(q.kind + ': ' + fa(q.done) + ' از ' + fa(q.target) + ' انجام شده' + (q.done >= q.target ? ' ✓' : ''))); }
     if (list.length) {
       L.push('', 'فهرست:');
       list.forEach((x, i) => L.push(fa(i + 1) + '. ' + fa(+x.due.slice(8)) + ' ' + MONTHS[jm - 1] + ' — ' + x.title + ' (' + x.kind + ') — ' + (STATUS.find(y => y.k === x.status) || STATUS[0]).label));
@@ -674,7 +700,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

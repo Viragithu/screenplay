@@ -222,7 +222,7 @@ function viewHome() {
     const info = (mine.length ? C.fa(mine.length) + ' سناریو' + (open ? ' · ' + C.fa(open) + ' در جریان' : '') + (ready ? ' · ' + C.fa(ready) + ' آماده‌ی ضبط' : '') : 'هنوز سناریویی ننوشته‌ای') + (nn ? ' · ' + C.fa(nn) + ' یادداشت' : '');
     body.append(h('div', { class: 'card client', onclick: () => go('#/c/' + c.id) },
       h('div', { class: 'av', style: { background: c.color } }, initial(c.name)),
-      h('div', { class: 'm' }, h('b', null, c.name), h('span', null, info)),
+      h('div', { class: 'm' }, h('b', null, c.name), h('span', null, info), quotaLine(c)),
       h('span', { class: 'chev' }, '‹')));
   }
   const orphans = S.scripts.filter(s => !s.clientId);
@@ -633,6 +633,43 @@ function scriptRow(s, showClient) {
 }
 
 /* ---------- ویرایش / ساخت مشتری ---------- */
+/* ---------- پرونده‌ی برند ---------- */
+function buildBrand(app, c) {
+  app.append(h('div', { class: 'bhint', style: { margin: '0 4px 10px' } }, 'هر چی باید درباره‌ی ' + c.name + ' یادت بمونه. موقع نوشتن سناریو و کپشن، بالای صفحه یه دکمه‌ی «🎯 پرونده‌ی برند» داری که این‌ها رو کنار دستت نشون می‌ده.'));
+  for (const f of C.BRAND) {
+    const ta = autoGrow(h('textarea', { rows: 2, placeholder: f.ph }, c.brand[f.k] || ''));
+    ta.addEventListener('input', () => { c.brand[f.k] = ta.value; c.updated = Date.now(); save(); });
+    app.append(h('div', { class: 'beat' }, h('div', { class: 'bh' }, h('b', null, f.label),
+      f.k === 'info' ? h('button', { class: 'btn sm sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی') : null),
+      h('div', { style: { height: '8px' } }), ta));
+  }
+}
+let brandOpen = false;
+function brandPeek(app, c) {
+  if (!C.hasBrand(c)) return;
+  const body = h('div', { class: 'bpbody' });
+  C.BRAND.forEach(f => { const v = (c.brand[f.k] || '').trim(); if (v) body.append(h('div', { class: 'bprow' }, h('b', null, f.label), h('div', null, v))); });
+  if (tab === 'caption' && (c.brand.info || '').trim()) body.append(h('button', { class: 'btn sm', style: { marginTop: '6px' }, onclick: () => {
+    cur.caption = (cur.caption.trim() ? cur.caption.trimEnd() + '\n\n' : '') + c.brand.info.trim(); touch(); drawEditorPage(); toast('اطلاعات ثابت به آخر کپشن اضافه شد');
+  } }, '➕ اطلاعات ثابت به کپشن'));
+  const card = h('div', { class: 'bpeek' + (brandOpen ? ' open' : '') },
+    h('button', { class: 'bphead', onclick: () => { brandOpen = !brandOpen; card.classList.toggle('open', brandOpen); } }, '🎯 پرونده‌ی برند ' + c.name, h('span', null, '⌄')), body);
+  app.append(card);
+}
+/* ---------- قرارداد ماهانه ---------- */
+function quotaLine(c) {
+  const qs = C.quotaStatus(S, c); if (!qs.length) return null;
+  return h('span', { class: 'qline' }, 'این ماه: ' + qs.map(q => q.kind + ' ' + C.fa(q.done) + ' از ' + C.fa(q.target) + (q.done >= q.target ? ' ✓' : '')).join('، '));
+}
+function quotaCard(c) {
+  const qs = C.quotaStatus(S, c); if (!qs.length) return null;
+  const t = C.parseJ(C.todayJ()), left = C.monthLen(t.jy, t.jm) - t.jd;
+  return h('div', { class: 'card qcard' }, h('div', { class: 'qhead' }, h('b', null, 'قرارداد ' + C.MONTHS[t.jm - 1]), h('span', { class: 'mut sm' }, C.fa(left) + ' روز تا آخر ماه')),
+    qs.map(q => h('div', { class: 'qrow' }, h('span', { class: 'qk' }, q.kind),
+      h('div', { class: 'qbar' }, h('i', { style: { width: Math.min(100, q.done / q.target * 100) + '%' } }), h('em', { style: { width: Math.min(100, Math.max(0, q.total - q.done) / q.target * 100) + '%' } })),
+      h('span', { class: 'qn' + (q.done >= q.target ? ' ok' : '') }, C.fa(q.done) + ' از ' + C.fa(q.target)))),
+    h('div', { class: 'mut sm', style: { marginTop: '4px' } }, 'پررنگ: ضبط یا منتشر شده · کم‌رنگ: در جریان. ماهِ هر محتوا از روی موعدش حساب می‌شه.'));
+}
 function editClient(c) {
   const isNew = !c;
   sheet(isNew ? 'مشتری تازه' : 'ویرایش مشتری', (b, close) => {
@@ -644,11 +681,15 @@ function editClient(c) {
     const drawColors = () => { colors.innerHTML = ''; C.COLORS.forEach(col => colors.append(h('button', { class: col === d.color ? 'on' : '', style: { background: col }, onclick: () => { d.color = col; drawColors(); }, 'aria-label': 'رنگ' }))); };
     drawColors();
     const tagsIn = autoGrow(h('textarea', { rows: 3, placeholder: '#هشتگ_اصلی #هشتگ_دوم\n#دسته_دوم_هشتگ‌ها', dir: 'auto' }, d.tags || ''));
+    const qIn = {};
+    const qBox = h('div', { class: 'qgrid' }, C.KINDS.map(k => h('label', null, h('span', null, k), qIn[k] = h('input', { type: 'text', inputmode: 'numeric', placeholder: '۰', value: d.quota && d.quota[k] ? C.fa(d.quota[k]) : '' }))));
     b.append(field('نام', name), field('آیدی پیج', handle), field('رنگ', colors),
-      field('هشتگ‌های همیشگی', tagsIn, h('div', { class: 'count', style: { textAlign: 'right' } }, 'هر خط یه دسته‌ست؛ توی کپشن هر سناریو با یه لمس اضافه می‌شه.')));
+      field('هشتگ‌های همیشگی', tagsIn, h('div', { class: 'count', style: { textAlign: 'right' } }, 'هر خط یه دسته‌ست؛ توی کپشن هر سناریو با یه لمس اضافه می‌شه.')),
+      field('قرارداد ماهانه (چندتا در ماه؟)', qBox, h('div', { class: 'count', style: { textAlign: 'right' } }, 'خالی یعنی قراردادی نداره. پیشرفت هر ماه روی صفحه‌ی اول و گزارش ماهانه میاد.')));
     b.append(h('button', { class: 'btn', onclick: () => {
       if (!name.value.trim()) { name.focus(); return; }
-      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), tags: tagsIn.value.trim(), updated: Date.now() });
+      const quota = {}; for (const k of C.KINDS) { const n = parseInt(C.toEnDigits(qIn[k].value), 10); if (n > 0) quota[k] = Math.min(n, 999); }
+      Object.assign(d, { name: name.value.trim(), handle: handle.value.trim(), tags: tagsIn.value.trim(), quota, updated: Date.now() });
       if (isNew) S.clients.push(d); else Object.assign(c, d);
       save(); close(); route();
     } }, isNew ? 'افزودن' : 'ذخیره'));
@@ -702,8 +743,9 @@ function viewClient(id) {
     const nNotes = S.notes.filter(n => n.clientId === c.id).length;
     const t = clientTab[id] || 'scripts';
     const tabB = (k, label) => h('button', { class: t === k ? 'on' : '', onclick: () => { clientTab[id] = k; viewClient(id); } }, label);
-    app.append(h('div', { class: 'seg' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes))));
+    app.append(h('div', { class: 'seg' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)), tabB('brand', 'برند')));
     if (t === 'notes') { buildNotes(app, c); return; }
+    if (t === 'brand') { buildBrand(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }
   let f = filt[id] || 'all';
@@ -714,6 +756,7 @@ function viewClient(id) {
     if (k !== 'all' && !n) continue;
     chips.append(h('button', { class: 'chip' + (f === k ? ' on' : ''), onclick: () => { filt[id] = k; viewClient(id); } }, label + ' ' + C.fa(n)));
   }
+  if (c) { const q = quotaCard(c); if (q) app.append(q); }
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => newScriptSheet(c ? c.id : '') }, '+ سناریوی تازه'));
   if (mine.length) app.append(chips);
   const shown = f === 'all' ? mine : mine.filter(s => s.status === f);
@@ -889,6 +932,7 @@ function drawEditorPage() {
   const seg = h('div', { class: 'seg' });
   [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['imgs', 'عکس‌ها' + (s.imgs.length ? ' ' + C.fa(s.imgs.length) : '')], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
+  if (tab === 'script' || tab === 'caption') brandPeek(app, c);
   if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
   else if (tab === 'imgs') buildPhotos(app);
