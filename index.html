@@ -192,6 +192,18 @@ h2{font-size:14.5px;margin:16px 4px 8px;color:var(--mut);font-weight:700}
 #toast.on{opacity:1;transform:none;pointer-events:auto}#toast button{border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:9px;padding:4px 12px;font-weight:700;flex:none}
 .prog{height:8px;background:var(--chip);border-radius:9px;overflow:hidden;margin:12px 0}.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
 .num{font-variant-numeric:tabular-nums}
+.mecard{border-right:4px solid #0d9488;padding:12px 14px 4px}
+.mehead{display:flex;align-items:center;gap:8px;cursor:pointer;flex-wrap:wrap}.mehead b{font-size:16.5px}.mehead .mut{flex:1;text-align:left}
+.meadd{margin:8px 0 8px;padding:9px;color:#0d9488}
+@media(prefers-color-scheme:dark){.mecard{border-right-color:#2dd4bf}.meadd{color:#2dd4bf}}
+.tlist{padding:4px 12px}.mecard .tlist{padding:2px 0 0}
+.trow{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.trow:last-child{border:0}
+.trow .ckbox{margin-top:1px}.trow.done .ckbox{background:var(--ok);border-color:var(--ok)}
+.ttx{flex:1;min-width:0;font-size:15.5px;cursor:pointer;overflow-wrap:anywhere}.trow.done .ttx{color:var(--mut);text-decoration:line-through}
+.hcnt{display:inline-block;margin-right:6px;padding:0 8px;border-radius:99px;background:var(--chip);font-size:12px}
+h2.late{color:var(--bad)}
+.tadd{display:flex;gap:8px;align-items:center}.tadd .btn{flex:none;padding:11px 14px}
+.ncard.me{border-right-color:#0d9488}.ncard.me .cnum{background:#0d9488}
 </style>
 </head>
 <body>

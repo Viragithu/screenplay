@@ -168,6 +168,7 @@ function route() {
   const m = location.hash.match(/^#\/(c|s)\/(.+)$/);
   leaveEditor();
   window.scrollTo(0, 0);
+  if (location.hash === '#/me') return viewMe();
   if (m && m[1] === 'c' && (getClient(m[2]) || m[2] === 'none')) return viewClient(m[2]);
   if (m && m[1] === 's' && getScript(m[2])) return viewEditor(getScript(m[2]));
   viewHome();
@@ -203,11 +204,16 @@ function viewHome() {
     const hits = S.scripts.filter(s => (s.title + ' ' + s.caption + ' ' + s.tags + ' ' + s.notes + ' ' + s.logline + ' ' + s.cover + ' ' + s.blocks.map(b => b.x).join(' ') + ' ' + s.beats.map(b => b.text).join(' ')).includes(t))
       .sort((a, b) => b.updated - a.updated);
     const ih = S.ideas.filter(n => n.text.includes(t));
-    results.append(h('div', { class: 'card list' }, hits.length || ih.length ? [hits.map(s => scriptRow(s, true)),
-      ih.map(n => h('div', { class: 'it', onclick: () => ideaSheet(n) }, h('div', { class: 'm' }, h('b', null, '💡 ' + n.text.split('\n')[0]), h('div', { class: 'sub' }, 'صندوق ایده'))))]
+    const th = S.todos.filter(x => x.text.includes(t)), mh = S.myNotes.filter(n => n.text.includes(t));
+    const meRow = (txt, sub, fn) => h('div', { class: 'it', onclick: fn }, h('div', { class: 'm' }, h('b', null, txt), h('div', { class: 'sub' }, sub)));
+    results.append(h('div', { class: 'card list' }, hits.length || ih.length || th.length || mh.length ? [hits.map(s => scriptRow(s, true)),
+      ih.map(n => h('div', { class: 'it', onclick: () => ideaSheet(n) }, h('div', { class: 'm' }, h('b', null, '💡 ' + n.text.split('\n')[0]), h('div', { class: 'sub' }, 'صندوق ایده')))),
+      th.map(x => meRow((x.done ? '✓ ' : '☐ ') + x.text, 'یادداشت شخصی · کار' + (x.due ? ' · ' + C.dueLabel(x.due) : ''), () => todoSheet(x))),
+      mh.map(n => meRow('📝 ' + n.text.split('\n')[0], 'یادداشت شخصی', () => myNoteSheet(n)))]
       : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
   }
 
+  body.append(meCard());
   body.append(ideaBox());
   body.append(weekPlan());
 
@@ -231,6 +237,165 @@ function viewHome() {
   }
   body.append(h('button', { class: 'add', onclick: () => editClient(null) }, '+ مشتری تازه'));
   draw();
+}
+
+/* ================= یادداشت شخصی: کارهای روزمره و یادداشت‌های خودم ================= */
+const todoTick = (x, after) => e => {
+  e.stopPropagation();
+  x.done = !x.done; x.doneAt = x.done ? Date.now() : 0; x.updated = Date.now(); save();
+  const st = window.scrollY; route(); window.scrollTo(0, st);
+  if (after !== false) toast(x.done ? 'انجام شد ✓' : 'تیک برداشته شد', () => { x.done = !x.done; x.doneAt = x.done ? Date.now() : 0; x.updated = Date.now(); save(); const y = window.scrollY; route(); window.scrollTo(0, y); });
+};
+function todoRow(x, showDue) {
+  const d = C.daysUntil(x.due), late = !x.done && d != null && d < 0;
+  return h('div', { class: 'trow' + (x.done ? ' done' : '') },
+    h('button', { class: 'ckbox', onclick: todoTick(x), 'aria-label': x.done ? 'برداشتن تیک' : 'انجام شد' }, x.done ? '✓' : ''),
+    h('span', { class: 'ttx', onclick: () => todoSheet(x) }, x.text,
+      showDue && x.due && !x.done ? h('span', { class: 'pill' + (late ? ' late' : ''), style: { marginRight: '6px' } }, C.dueLabel(x.due)) : null));
+}
+/* کارت صفحه‌ی اول: کارهای امروز و عقب‌افتاده */
+function meCard() {
+  const g = C.todoGroups(S.todos), now = g.late.concat(g.today);
+  const card = h('div', { class: 'card mecard' });
+  const head = h('div', { class: 'mehead', onclick: () => go('#/me') },
+    h('b', null, '📝 یادداشت شخصی'),
+    h('span', { class: 'mut sm' }, now.length ? 'امروز ' + C.fa(now.length) + ' کار مونده' + (g.late.length ? '، ' + C.fa(g.late.length) + ' تاش عقب افتاده' : '') : (g.today.length + g.done.length ? 'کارای امروز تموم شد ✓' : 'کارای خودت')),
+    h('span', { class: 'chev' }, '‹'));
+  card.append(head);
+  const box = h('div', { class: 'tlist' });
+  now.slice(0, 3).forEach(x => box.append(todoRow(x, g.late.includes(x))));
+  if (now.length > 3) box.append(h('div', { class: 'nmore', style: { cursor: 'pointer' }, onclick: () => go('#/me') }, '… ' + C.fa(now.length - 3) + ' کار دیگه'));
+  if (now.length) card.append(box);
+  card.append(h('button', { class: 'add meadd', onclick: () => todoSheet(null) }, '+ کار تازه برای امروز'));
+  return card;
+}
+const meTab = { t: 'todo' };
+function viewMe() {
+  const app = $('#app'); app.innerHTML = '';
+  app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'), h('h1', null, '📝 یادداشت شخصی')));
+  const g = C.todoGroups(S.todos), open = S.todos.filter(x => !x.done).length;
+  const tabB = (k, label) => h('button', { class: meTab.t === k ? 'on' : '', onclick: () => { meTab.t = k; viewMe(); } }, label);
+  app.append(h('div', { class: 'seg' }, tabB('todo', 'کارها ' + C.fa(open)), tabB('notes', 'یادداشت‌ها ' + C.fa(S.myNotes.length))));
+  if (meTab.t === 'notes') return buildMyNotes(app);
+
+  // افزودن سریع: بنویس و Enter بزن
+  let due = C.todayJ();
+  const inp = h('input', { type: 'text', placeholder: 'کار تازه… (مثلاً قبض برق)', enterkeyhint: 'done' });
+  const dayChips = h('div', { class: 'chips', style: { marginTop: '8px', paddingBottom: '0' } });
+  const dayStr = n => { const t = C.parseJ(C.todayJ()), j = C.d2j(C.j2d(t.jy, t.jm, t.jd) + n); return C.jStr(j.jy, j.jm, j.jd); };
+  const drawDays = () => {
+    dayChips.innerHTML = '';
+    const opts = [['امروز', dayStr(0)], ['فردا', dayStr(1)], ['هر وقت شد', '']];
+    const custom = due && !opts.some(o => o[1] === due);
+    opts.forEach(([l, v]) => dayChips.append(h('button', { class: 'chip' + (due === v ? ' on' : ''), onmousedown: e => e.preventDefault(), onclick: () => { due = v; drawDays(); } }, l)));
+    dayChips.append(h('button', { class: 'chip' + (custom ? ' on' : ''), onmousedown: e => e.preventDefault(), onclick: () => pickDay(due, v => { due = v; drawDays(); }) }, custom ? '📅 ' + C.fmtJ(due) : '📅 روز دیگه'));
+  };
+  drawDays();
+  const addIt = () => {
+    const t = inp.value.trim(); if (!t) { inp.focus(); return; }
+    S.todos.push(C.newTodo(t, due)); save(); inp.value = ''; drawList(); inp.focus();
+  };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addIt(); } });
+  app.append(h('div', { class: 'card', style: { padding: '12px' } },
+    h('div', { class: 'tadd' }, inp, h('button', { class: 'btn sm', onclick: addIt, onmousedown: e => e.preventDefault() }, 'افزودن')), dayChips));
+
+  const list = h('div');
+  app.append(list);
+  function drawList() {
+    list.innerHTML = '';
+    const g = C.todoGroups(S.todos);
+    const today = C.todayJ();
+    const sec = (label, arr, cls, showDue) => {
+      if (!arr.length) return;
+      list.append(h('h2', { class: cls || '' }, label, h('span', { class: 'hcnt' }, C.fa(arr.length))));
+      list.append(h('div', { class: 'card tlist' }, arr.map(x => todoRow(x, showDue))));
+    };
+    if (!S.todos.length) { list.append(h('div', { class: 'empty' }, 'هنوز کاری ننوشتی.', h('br'), 'کارای روزمره‌ت رو اینجا بنویس؛ فقط مال خودته و قاطی مشتری‌ها نمی‌شه.')); return; }
+    sec('عقب افتاده', g.late, 'late', true);
+    const t = C.parseJ(today);
+    sec('امروز، ' + C.WEEKDAYS[C.weekCol(t.jy, t.jm, t.jd)] + ' ' + C.fmtJ(today), g.today);
+    sec('فردا', g.tomorrow);
+    sec('بعداً', g.later, '', true);
+    sec('هر وقت شد', g.any);
+    if (!g.late.length && !g.today.length && !g.tomorrow.length && !g.later.length && !g.any.length) list.append(h('div', { class: 'empty' }, 'همه‌ی کارها انجام شده ✓'));
+    if (g.done.length) {
+      list.append(h('h2', null, 'انجام شده', h('span', { class: 'hcnt' }, C.fa(g.done.length))));
+      list.append(h('div', { class: 'card tlist' }, g.done.slice(0, 30).map(x => todoRow(x, false)),
+        g.done.length > 30 ? h('div', { class: 'nmore' }, '… ' + C.fa(g.done.length - 30) + ' کار دیگه') : null));
+      list.append(h('button', { class: 'btn sec', style: { marginBottom: '12px' }, onclick: () => {
+        const before = S.todos.slice();
+        S.todos = S.todos.filter(x => !x.done); save(); drawList();
+        toast('انجام‌شده‌ها پاک شدن', () => { S.todos = before; save(); drawList(); });
+      } }, '🧹 پاک کردن انجام‌شده‌ها'));
+    }
+  }
+  drawList();
+}
+function pickDay(val, onPick) {
+  sheet('کدوم روز؟', (b, close) => {
+    let v = val;
+    b.append(datePicker(val, x => { v = x; }), h('div', { style: { height: '12px' } }),
+      h('button', { class: 'btn', onclick: () => { onPick(v); close(); } }, 'تأیید'));
+  });
+}
+function todoSheet(x) {
+  sheet(x ? 'کار' : 'کار تازه', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 2, placeholder: 'چی کار باید بکنی؟' }, x ? x.text : ''));
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); close(); } });
+    let due = x ? x.due : C.todayJ(), gone = false, item = x;
+    b.append(ta, h('div', { style: { height: '10px' } }), field('روز', datePicker(due, v => { due = v; })));
+    b.append(h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    if (x) b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
+      h('button', { class: 'btn sec', onclick: () => { gone = true; const i = S.todos.indexOf(x);
+        if (i >= 0) { x.text = ta.value.trim() || x.text; x.due = due; x.done = !x.done; x.doneAt = x.done ? Date.now() : 0; x.updated = Date.now(); }
+        save(); close(); route(); toast(x.done ? 'انجام شد ✓' : 'تیک برداشته شد'); } }, x.done ? 'برداشتن تیک' : '✓ انجام شد'),
+      h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+        gone = true; const i = S.todos.indexOf(x); if (i >= 0) S.todos.splice(i, 1); save(); close(); route();
+        toast('کار حذف شد', () => { if (!S.todos.includes(x)) S.todos.splice(Math.min(i, S.todos.length), 0, x); save(); route(); });
+      } }, 'حذف')));
+    else setTimeout(() => ta.focus(), 250);
+    return bg => {
+      const t = ta.value.trim().replace(/\s*\n+\s*/g, ' ');
+      if (gone || !t) return;
+      if (!item) { item = C.newTodo(t, due); S.todos.push(item); }
+      else if (t !== item.text || due !== item.due) { item.text = t; item.due = due; item.updated = Date.now(); }
+      else return;
+      save(); if (!bg) { route(); toast(x ? 'ذخیره شد' : 'کار اضافه شد'); }
+    };
+  });
+}
+function buildMyNotes(app) {
+  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => myNoteSheet(null) }, '+ یادداشت تازه'));
+  const list = S.myNotes.slice().sort((a, b) => b.created - a.created);
+  if (!list.length) { app.append(h('div', { class: 'empty' }, 'هنوز یادداشتی برای خودت ننوشتی.', h('br'), 'فکرها، برنامه‌ها، لیست خرید، هر چی که مال خودته…')); return; }
+  const nums = cardNums(list);
+  doneLast(list).forEach(n => app.append(h('div', { class: 'ncard me' + (n.done ? ' cdone' : ''), onclick: () => myNoteSheet(n) },
+    cardHead(n, nums.get(n), noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
+    noteBody(n, 12))));
+}
+function myNoteSheet(n) {
+  sheet(n ? 'یادداشت شخصی' : 'یادداشت شخصی تازه', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…\nبرای لیست تیک‌دار، خط رو با «۱.» شروع کن.' }, n ? n.text : ''));
+    let note = n, gone = false;
+    const persist = () => {
+      const t = ta.value.trim();
+      if (gone || !t) return false;
+      if (!note) { note = C.newIdea(t); S.myNotes.push(note); return true; }
+      if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
+      return false;
+    };
+    b.append(listTools(ta), ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    if (n) {
+      b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
+        h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
+        h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+          gone = true; const i = S.myNotes.indexOf(n); if (i >= 0) S.myNotes.splice(i, 1); save(); close(); route();
+          toast('یادداشت حذف شد', () => { if (!S.myNotes.includes(n)) S.myNotes.splice(Math.min(i, S.myNotes.length), 0, n); save(); route(); });
+        } }, 'حذف')));
+    } else setTimeout(() => ta.focus(), 250);
+    const isNew = !n;
+    return bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'یادداشت ذخیره شد' : 'ذخیره شد'); } } };
+  });
 }
 
 /* ---------- صندوق ایده: بنویس، بعداً به مشتری بفرست ---------- */
@@ -340,7 +505,7 @@ function homeMenu() {
     ]));
     const n = S.scripts.length;
     b.append(h('div', { class: 'mut sm', style: { textAlign: 'center' } },
-      C.fa(S.clients.length) + ' مشتری · ' + C.fa(n) + ' سناریو', h('br'),
+      C.fa(S.clients.length) + ' مشتری · ' + C.fa(n) + ' سناریو' + (S.todos.length + S.myNotes.length ? ' · ' + C.fa(S.todos.length + S.myNotes.length) + ' مورد شخصی' : ''), h('br'),
       'همه‌چیز فقط روی همین گوشی ذخیره می‌شود و به اینترنت نیازی نیست.',
       S.settings.lastBackup ? h('div', null, 'آخرین پشتیبان: ' + C.relTime(S.settings.lastBackup)) : null));
   });
