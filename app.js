@@ -750,10 +750,11 @@ function viewClient(id) {
     if (t === 'brand') { buildBrand(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }
+  const active = mine.filter(s => !s.archived), arch = mine.filter(s => s.archived);
   let f = filt[id] || 'all';
-  if (f !== 'all' && !mine.some(s => s.status === f)) f = filt[id] = 'all';
+  if (f === 'arch' ? !arch.length : f !== 'all' && !active.some(s => s.status === f)) f = filt[id] = 'all';
   const chips = h('div', { class: 'chips' });
-  const opts = [['all', 'همه', mine.length]].concat(C.STATUS.map(x => [x.k, x.label, mine.filter(s => s.status === x.k).length]));
+  const opts = [['all', 'همه', active.length]].concat(C.STATUS.map(x => [x.k, x.label, active.filter(s => s.status === x.k).length]), [['arch', '📦 بایگانی', arch.length]]);
   for (const [k, label, n] of opts) {
     if (k !== 'all' && !n) continue;
     chips.append(h('button', { class: 'chip' + (f === k ? ' on' : ''), onclick: () => { filt[id] = k; viewClient(id); } }, label + ' ' + C.fa(n)));
@@ -762,7 +763,12 @@ function viewClient(id) {
   if (c && mine.some(C.hasStats)) app.append(h('button', { class: 'btn sec', style: { marginBottom: '10px' }, onclick: () => insightsSheet(c) }, '📊 آمار و بهترین‌ها'));
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => newScriptSheet(c ? c.id : '') }, '+ سناریوی تازه'));
   if (mine.length) app.append(chips);
-  const shown = f === 'all' ? mine : mine.filter(s => s.status === f);
+  const shown = f === 'arch' ? arch : f === 'all' ? active : active.filter(s => s.status === f);
+  const oldDone = active.filter(s => s.status === 'done' && Date.now() - s.updated > 30 * 864e5);
+  if (oldDone.length && f !== 'arch') app.append(h('button', { class: 'chip', style: { marginBottom: '8px' }, onclick: () => {
+    oldDone.forEach(s => { s.archived = true; }); save(); viewClient(id);
+    toast(C.fa(oldDone.length) + ' محتوای قدیمی بایگانی شد', () => { oldDone.forEach(s => { s.archived = false; }); save(); viewClient(id); });
+  } }, '📦 بایگانی منتشرشده‌های بالای یک ماه (' + C.fa(oldDone.length) + ')'));
   app.append(shown.length ? h('div', { class: 'card list' }, shown.map(s => scriptRow(s, false)))
     : h('div', { class: 'empty' }, mine.length ? 'سناریویی با این وضعیت نیست.' : 'هنوز سناریویی برای ' + (c ? c.name : 'این بخش') + ' ننوشته‌ای.'));
 }
@@ -899,15 +905,21 @@ function newScriptSheet(clientId, due) {
     const kinds = h('div', { class: 'chips' });
     const drawK = () => { kinds.innerHTML = ''; C.KINDS.forEach(k => kinds.append(h('button', { class: 'chip' + (k === kind ? ' on' : ''), onclick: () => { kind = k; drawK(); } }, k))); };
     drawK();
+    let tpl = '';
+    const tpls = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+    const allT = () => C.TEMPLATES.concat(S.templates.map(t => Object.assign({ mine: true }, t)));
+    const drawT = () => { tpls.innerHTML = ''; [{ id: '', name: 'ساده (قلاب، بدنه، CTA)' }].concat(allT()).forEach(t => tpls.append(h('button', { class: 'chip' + (t.id === tpl ? ' on' : ''), onclick: () => { tpl = t.id; drawT(); } }, (t.mine ? '⭐ ' : '') + t.name))); };
+    drawT();
     const create = () => {
       const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId);
+      const t = allT().find(x => x.id === tpl); if (t) s.beats = C.beatsFromParts(t.parts);
       s.kind = kind; s.status = due ? 'idea' : 'write'; s.author = S.settings.author || '';
       if (due) s.due = due;
       S.scripts.push(s); save(); close();
       if (due) { viewClient(clientId); toast('به تقویم اضافه شد'); } else go('#/s/' + s.id);
     };
     title.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
-    b.append(field('عنوان', title), field('نوع', kinds), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
+    b.append(field('عنوان', title), field('نوع', kinds), field('قالب', tpls), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
     setTimeout(() => title.focus(), 250);
   });
 }
@@ -971,7 +983,7 @@ function beatCard(b, i, updTotal) {
   return h('div', { class: 'beat' },
     h('div', { class: 'bh' }, h('span', { class: 'bn' }, C.fa(i + 1)), h('b', null, b.name)),
     b.hint ? h('div', { class: 'bhint' }, b.hint) : null,
-    ta, est, tools);
+    ta, est, tools, shotList(b));
 }
 /* سناریوی بازیگری (صحنه و دیالوگ) ↔ سه‌بخشی؛ متن هیچ‌کدام پاک نمی‌شود */
 function toggleFilm() {
@@ -1136,6 +1148,9 @@ function editorMenu() {
         : ['🎬', 'حالت فیلم‌نامه (برای سناریوی بازیگری)', () => { close(); toggleFilm(); }],
       film ? ['👥', 'شخصیت‌ها', () => { close(); charsSheet(); }] : null,
       film ? ['🔠', 'اندازه‌ی نوشته', () => { close(); fontSheet(); }] : null,
+      ['♻️', 'بازنشر: نسخه برای مشتری یا فرمت دیگه', () => { close(); repurpose(); }],
+      film ? null : ['💾', 'ذخیره به‌عنوان قالب', () => { close(); saveTemplate(); }],
+      ['📦', cur.archived ? 'بیرون آوردن از بایگانی' : 'بایگانی', () => { close(); cur.archived = !cur.archived; touch(); toast(cur.archived ? 'بایگانی شد؛ از فیلتر «📦 بایگانی» پیداش می‌کنی' : 'از بایگانی بیرون اومد'); }],
       ['⧉', 'کپی گرفتن از این سناریو', () => { close(); duplicate(); }],
       ['🗑', 'حذف سناریو', () => { close(); deleteScript(); }, 'red'],
     ]));
@@ -1653,6 +1668,73 @@ const IDB = (() => {
   };
 })();
 
+/* ================= لیست شات، قالب، بازنشر ================= */
+const openShots = new Set();
+const SHOT_SUG = ['کلوزآپ', 'نمای باز', 'رو به دوربین', 'دست و محصول', 'B-roll', 'از بالا'];
+function shotList(b) {
+  const box = h('div', { class: 'shots' });
+  const draw = () => {
+    box.innerHTML = '';
+    const done = b.shots.filter(x => x.done).length, open = openShots.has(b.id);
+    box.append(h('button', { class: 'shead', onclick: () => { open ? openShots.delete(b.id) : openShots.add(b.id); draw(); } },
+      '🎥 لیست شات' + (b.shots.length ? ' (' + C.fa(done) + ' از ' + C.fa(b.shots.length) + ')' : ''), h('span', null, open ? '⌃' : '⌄')));
+    if (!open) return;
+    b.shots.forEach(it => box.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
+      h('button', { class: 'ckbox', onclick: () => { it.done = !it.done; touch(); draw(); } }, it.done ? '✓' : ''),
+      h('span', { onclick: () => { it.done = !it.done; touch(); draw(); } }, it.text),
+      h('button', { class: 'ckdel', onclick: () => { b.shots = b.shots.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×'))));
+    const inp = h('input', { placeholder: 'شات تازه، مثلاً: کلوزآپ صورت' });
+    const add = t => { t = t.trim(); if (!t) return; b.shots.push({ id: C.uid(), text: t, done: false }); touch(); draw(); box.querySelector('input').focus(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(inp.value); } });
+    box.append(h('div', { class: 'ckadd' }, inp, h('button', { class: 'btn sm', onclick: () => add(inp.value) }, 'افزودن')),
+      h('div', { class: 'chips', style: { paddingBottom: '0' } }, SHOT_SUG.map(x => h('button', { class: 'chip', onclick: () => add(x) }, '+ ' + x))));
+  };
+  draw();
+  return box;
+}
+function saveTemplate() {
+  flushSoon();
+  sheet('💾 ذخیره به‌عنوان قالب', (b, close) => {
+    const name = h('input', { value: cur.title, placeholder: 'اسم قالب' });
+    let withText = false;
+    const opt = h('div', { class: 'chips' });
+    const drawO = () => { opt.innerHTML = ''; [[false, 'فقط ساختار (بخش‌ها)'], [true, 'ساختار و متن‌ها']].forEach(([v, l]) => opt.append(h('button', { class: 'chip' + (withText === v ? ' on' : ''), onclick: () => { withText = v; drawO(); } }, l))); };
+    drawO();
+    b.append(field('اسم قالب', name), field('چی ذخیره بشه؟', opt), h('button', { class: 'btn', onclick: () => {
+      S.templates.push(C.cleanTemplate({ name: name.value.trim() || cur.title, parts: cur.beats.map(x => [x.name, x.role, x.hint, withText ? x.text : '']) }));
+      save(); close(); toast('قالب ذخیره شد؛ موقع ساختن سناریوی تازه انتخابش کن ⭐');
+    } }, 'ذخیره'));
+    if (S.templates.length) {
+      const list = h('div', { class: 'card list' });
+      const drawL = () => { list.innerHTML = ''; S.templates.forEach(t => list.append(h('div', { class: 'it' }, h('div', { class: 'm' }, h('b', null, '⭐ ' + t.name), h('div', { class: 'sub' }, t.parts.map(p => p[0]).join('، '))),
+        h('button', { class: 'ckdel', onclick: () => { const i = S.templates.indexOf(t); S.templates.splice(i, 1); save(); drawL(); toast('قالب حذف شد', () => { S.templates.splice(i, 0, t); save(); drawL(); }); }, 'aria-label': 'حذف' }, '×')))); if (!S.templates.length) list.remove(); };
+      drawL();
+      b.append(h('h2', null, 'قالب‌های من'), list);
+    }
+  });
+}
+function repurpose() {
+  flushSoon(); commit();
+  const src = cur;
+  sheet('♻️ بازنشر', (b, close) => {
+    let cid = src.clientId, kind = src.kind === 'ریلز' ? 'استوری' : 'ریلز';
+    const cl = h('div', { class: 'chips', style: { flexWrap: 'wrap' } }), kd = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+    const draw = () => {
+      cl.innerHTML = ''; kd.innerHTML = '';
+      S.clients.forEach(c => cl.append(h('button', { class: 'chip' + (cid === c.id ? ' on' : ''), onclick: () => { cid = c.id; draw(); } }, h('span', { class: 'dot', style: { background: c.color, marginLeft: '6px' } }), c.name)));
+      C.KINDS.forEach(k => kd.append(h('button', { class: 'chip' + (kind === k ? ' on' : ''), onclick: () => { kind = k; draw(); } }, k)));
+    };
+    draw();
+    b.append(h('div', { class: 'mut sm', style: { marginBottom: '10px' } }, 'یه نسخه‌ی تازه از همین سناریو ساخته می‌شه (متن، عکس‌ها و لیست شات‌ها می‌رن؛ آمار، موعد و نظر مشتری نه). بعد برای فرمت یا مشتری جدید ویرایشش کن.'),
+      field('برای مشتری', cl), field('فرمت', kd), h('button', { class: 'btn', onclick: () => {
+        const s = C.cleanScript(JSON.parse(JSON.stringify(src)));
+        const c = getClient(cid);
+        Object.assign(s, { id: C.uid(), clientId: cid, kind, title: src.title + ' (' + kind + (cid !== src.clientId && c ? '، ' + c.name : '') + ')', status: 'write', due: '', feedback: '', stats: {}, archived: false, created: Date.now(), updated: Date.now() });
+        s.checklist.forEach(x => { x.done = false; }); s.beats.forEach(x => x.shots.forEach(y => { y.done = false; }));
+        S.scripts.push(s); save(); close(); go('#/s/' + s.id); toast('نسخه‌ی بازنشر ساخته شد ♻️');
+      } }, 'ساختن نسخه‌ی تازه'));
+  });
+}
 /* ================= آمار بعد از انتشار ================= */
 function statsBox(s) {
   const card = h('div', { class: 'card', style: { padding: '12px 14px' } });

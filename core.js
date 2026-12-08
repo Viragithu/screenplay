@@ -33,7 +33,22 @@
     { name: 'بدنه', role: 'body', hint: 'حرف اصلی: مشکل، راه‌حل، نتیجه.' },
     { name: 'دعوت به اقدام', role: 'cta', hint: 'آخر ویدیو: بیننده چی کار کنه؟ فقط یه درخواست.' },
   ];
-  function newBeat(st) { st = st || {}; return { id: uid(), name: st.name || 'بخش تازه', role: st.role || '', hint: st.hint || '', text: '' }; }
+  function newBeat(st) { st = st || {}; return { id: uid(), name: st.name || 'بخش تازه', role: st.role || '', hint: st.hint || '', text: '', shots: [] }; }
+  const cleanShots = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === 'object' && String(x.text || '').trim()).map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done }));
+  /* ---------- قالب‌های سناریو: [نام بخش، نقش، راهنما، متن] ---------- */
+  const TEMPLATES = [
+    { id: 't-ba', name: 'قبل و بعد', parts: [['قلاب', 'hook', 'نتیجه‌ی نهایی رو اول نشون بده: «باورت می‌شه این همونه؟»'], ['قبل', '', 'وضعیت اول و مشکل'], ['فرایند', '', 'چی کار کردیم، مرحله به مرحله'], ['بعد', '', 'نتیجه'], ['دعوت به اقدام', 'cta', 'بیننده چی کار کنه؟']] },
+    { id: 't-3m', name: '۳ اشتباه رایج', parts: [['قلاب', 'hook', '«۳ اشتباهی که همه موقع … می‌کنن»'], ['اشتباه اول', '', 'اشتباه و راه درستش'], ['اشتباه دوم', '', ''], ['اشتباه سوم', '', ''], ['دعوت به اقدام', 'cta', '']] },
+    { id: 't-pr', name: 'معرفی محصول یا خدمت', parts: [['قلاب', 'hook', 'مشکلی که این محصول حل می‌کنه'], ['معرفی', '', 'چیه و برای کیه'], ['مزیت‌ها', '', '۲ تا ۳ مزیت اصلی'], ['اعتمادسازی', '', 'نتیجه، نظر مشتری، مدرک'], ['دعوت به اقدام', 'cta', '']] },
+    { id: 't-qa', name: 'پرسش و پاسخ', parts: [['قلاب', 'hook', 'سؤال رو مستقیم بپرس'], ['جواب کوتاه', '', ''], ['توضیح', '', 'چرا؟ با مثال'], ['دعوت به اقدام', 'cta', '']] },
+    { id: 't-st', name: 'داستان مشتری', parts: [['قلاب', 'hook', 'جمله‌ی اول داستان'], ['مشکل', '', 'مشتری با چی اومد'], ['راه‌حل', '', 'چی کار کردیم'], ['نتیجه', '', 'حالا چطوره'], ['دعوت به اقدام', 'cta', '']] },
+  ];
+  const beatsFromParts = parts => parts.map(([name, role, hint, text]) => Object.assign(newBeat({ name, role, hint }), { text: text || '' }));
+  function cleanTemplate(t) {
+    t = t && typeof t === 'object' ? t : {};
+    const parts = (Array.isArray(t.parts) ? t.parts : []).filter(Array.isArray).map(p => [0, 1, 2, 3].map(i => String(p[i] == null ? '' : p[i])));
+    return { id: String(t.id || uid()), name: String(t.name || 'قالب من').trim() || 'قالب من', parts, updated: +t.updated || Date.now() };
+  }
   const simpleBeats = () => PARTS.map(newBeat);
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
@@ -48,6 +63,7 @@
       for (const k of ['id', 'name', 'role', 'hint']) if (b[k] != null) o[k] = String(b[k]);
       o.id = o.id || uid();
       // نسخه‌ی قبلی سه خانه‌ی جدا داشت؛ در یک متن جمع می‌شوند
+      o.shots = cleanShots(b.shots);
       if (typeof b.text === 'string') o.text = b.text;
       else o.text = [b.visual && 'تصویر: ' + b.visual, b.voice, b.ost && 'متن روی صفحه: ' + b.ost].filter(x => x && String(x).trim()).join('\n');
       return o;
@@ -95,6 +111,7 @@
     o.beats = cleanBeats(src.beats);
     o.imgs = cleanImgs(src.imgs);
     o.stats = cleanStats(src.stats);
+    o.archived = !!src.archived;
     delete o.template;
     // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه سه‌بخشی می‌شوند
     if (src.mode !== 'film' && src.mode !== 'beats') o.mode = o.blocks.some(b => b.x.trim()) ? 'film' : 'beats';
@@ -230,6 +247,7 @@
     s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(hasBody);
     s.todos = (Array.isArray(s.todos) ? s.todos : []).map(cleanTodo).filter(n => n.text);
     s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(hasBody);
+    s.templates = (Array.isArray(s.templates) ? s.templates : []).map(cleanTemplate).filter(t => t.parts.length);
     s.bank = Array.isArray(s.bank) ? s.bank.map(cleanBank).filter(n => n.text) : seedBank();
     // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
     for (const c of s.clients) {
@@ -269,6 +287,7 @@
     mergeList(st.todos, m.todos);
     mergeList(st.myNotes, m.myNotes);
     if (Array.isArray(data.bank)) mergeList(st.bank, m.bank);
+    mergeList(st.templates, m.templates);
     for (const s of m.scripts) {
       const i = st.scripts.findIndex(x => x.id === s.id);
       if (i < 0) { st.scripts.push(s); added++; } else if (s.updated > st.scripts[i].updated) { st.scripts[i] = s; updated++; }
@@ -747,7 +766,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
