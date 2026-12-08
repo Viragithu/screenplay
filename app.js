@@ -367,20 +367,22 @@ function buildMyNotes(app) {
   const nums = cardNums(list);
   doneLast(list).forEach(n => app.append(h('div', { class: 'ncard me' + (n.done ? ' cdone' : ''), onclick: () => myNoteSheet(n) },
     cardHead(n, nums.get(n), noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
-    noteBody(n, 12))));
+    noteBody(n, 12), thumbsRow(n.imgs))));
 }
 function myNoteSheet(n) {
   sheet(n ? 'یادداشت شخصی' : 'یادداشت شخصی تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…\nبرای لیست تیک‌دار، خط رو با «۱.» شروع کن.' }, n ? n.text : ''));
     let note = n, gone = false;
+    const pics = n ? n.imgs : [];
     const persist = () => {
       const t = ta.value.trim();
-      if (gone || !t) return false;
-      if (!note) { note = C.newIdea(t); S.myNotes.push(note); return true; }
+      if (gone || (!t && !pics.length)) return false;
+      if (!note) { note = C.newIdea(t); note.imgs = pics; S.myNotes.push(note); return true; }
+      if (!t) return false;
       if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
       return false;
     };
-    b.append(listTools(ta), ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    b.append(listTools(ta), ta, imgStrip(pics, () => { if (n) { n.updated = Date.now(); save(); } }), h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim() && !pics.length) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (n) {
       b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
         h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
@@ -403,7 +405,7 @@ function ideaBox() {
   const nums = cardNums(S.ideas);
   doneLast(list).forEach(n => box.append(h('div', { class: 'ncard idea' + (n.done ? ' cdone' : ''), onclick: () => ideaSheet(n) },
     cardHead(n, nums.get(n), noteDate(n.created) + tickInfo(n.text)),
-    noteBody(n, 6),
+    noteBody(n, 6), thumbsRow(n.imgs),
     h('div', { class: 'isend' }, 'بفرست برای مشتری ‹'))));
   return box;
 }
@@ -411,18 +413,20 @@ function ideaSheet(n) {
   sheet(n ? 'ایده' : 'ایده‌ی تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 4, placeholder: 'هر چی به ذهنت رسید بنویس…' }, n ? n.text : ''));
     let idea = n, gone = false;
+    const pics = n ? n.imgs : [];
     const persist = () => {
       const t = ta.value.trim();
-      if (gone || !t) return false;
-      if (!idea) { idea = C.newIdea(t); S.ideas.push(idea); return true; }
+      if (gone || (!t && !pics.length)) return false;
+      if (!idea) { idea = C.newIdea(t); idea.imgs = pics; S.ideas.push(idea); return true; }
+      if (!t) return false;
       if (t !== idea.text) { idea.text = t; idea.updated = Date.now(); return true; }
       return false;
     };
     const isNew = !n;
     const saver = bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'ایده ذخیره شد' : 'ذخیره شد'); } } };
-    b.append(listTools(ta), ta);
+    b.append(listTools(ta), ta, imgStrip(pics, () => { if (n) { n.updated = Date.now(); save(); } }));
     if (!n) {
-      b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+      b.append(h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim() && !pics.length) { ta.focus(); return; } close(); } }, 'ذخیره'));
       setTimeout(() => ta.focus(), 250);
       return saver;
     }
@@ -436,11 +440,11 @@ function ideaSheet(n) {
       actions.style.display = cid ? '' : 'none';
     };
     const move = asScript => {
-      const t = ta.value.trim(); if (!t || !cid) return;
+      const t = ta.value.trim() || (n.imgs.length ? 'ایده‌ی عکس‌دار' : ''); if (!t || !cid) return;
       const c = getClient(cid);
       gone = true; S.ideas = S.ideas.filter(x => x !== n);
-      if (asScript) { const sc = C.scriptFromIdea(t, cid); S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + c.name); }
-      else { S.notes.push(C.newNote(cid, t)); save(); close(); route(); toast('به یادداشت‌های ' + c.name + ' رفت'); }
+      if (asScript) { const sc = C.scriptFromIdea(t, cid); sc.imgs = n.imgs; S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + c.name); }
+      else { const nn = C.newNote(cid, t); nn.imgs = n.imgs; S.notes.push(nn); save(); close(); route(); toast('به یادداشت‌های ' + c.name + ' رفت'); }
     };
     actions.append(h('button', { class: 'btn', onclick: () => move(true) }, 'سناریوی تازه'), h('button', { class: 'btn sec', onclick: () => move(false) }, 'یادداشت'));
     drawChips();
@@ -788,7 +792,7 @@ function buildNotes(app, c) {
   const nums = cardNums(list);
   doneLast(list).forEach(n => app.append(h('div', { class: 'ncard' + (n.done ? ' cdone' : ''), onclick: () => noteSheet(c, n) },
     cardHead(n, nums.get(n), noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
-    noteBody(n, 12))));
+    noteBody(n, 12), thumbsRow(n.imgs))));
 }
 /* شماره‌ی هر کارت به ترتیب ساخته شدن (اولین یادداشت = ۱) */
 function cardNums(arr) {
@@ -819,15 +823,17 @@ function noteSheet(c, n) {
   sheet(n ? 'یادداشت' : 'یادداشت تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…\nبرای لیست تیک‌دار، خط رو با «۱.» شروع کن.' }, n ? n.text : ''));
     let note = n, gone = false;
+    const pics = n ? n.imgs : [];
     // متن همیشه نگه داشته می‌شود: با دکمه‌ی ذخیره، با بستن، یا وقتی برنامه به پس‌زمینه می‌رود
     const persist = () => {
       const t = ta.value.trim();
-      if (gone || !t) return false;
-      if (!note) { note = C.newNote(c.id, t); S.notes.push(note); return true; }
+      if (gone || (!t && !pics.length)) return false;
+      if (!note) { note = C.newNote(c.id, t); note.imgs = pics; S.notes.push(note); return true; }
+      if (!t) return false;
       if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
       return false;
     };
-    b.append(listTools(ta), ta, h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    b.append(listTools(ta), ta, imgStrip(pics, () => { if (n) { n.updated = Date.now(); save(); } }), h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim() && !pics.length) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (n) {
       b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
         h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
@@ -881,10 +887,11 @@ function drawEditorPage() {
     tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null,
     tab === 'script' && s.mode !== 'film' ? ib('🎤', teleprompter, 'تله‌پرامپتر') : null, ib('more', editorMenu, 'منو')));
   const seg = h('div', { class: 'seg' });
-  [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
+  [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['imgs', 'عکس‌ها' + (s.imgs.length ? ' ' + C.fa(s.imgs.length) : '')], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
   if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
+  else if (tab === 'imgs') buildPhotos(app);
   else buildInfo(app);
 }
 function setTab(t) { commit(); leaveEditor(); tab = t; window.scrollTo(0, 0); drawEditorPage(); }
@@ -1525,7 +1532,7 @@ async function shareFile(blob, name) {
   const f = new File([blob], name, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [f] })) {
     try { await navigator.share({ files: [f] }); return 'shared'; }
-    catch (e) { if (e && e.name === 'AbortError') return false; }
+    catch (e) { if (e && e.name === 'AbortError') return false; if (e && e.name === 'NotAllowedError') return 'notallowed'; }
   }
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
@@ -1541,14 +1548,35 @@ function backupData() {
   for (const k of ['pin', 'bkDismiss', 'bkFolderDay']) delete settings[k];
   return { app: 'screenplay', at: new Date().toISOString(), ...S, settings };
 }
-const backupBlob = () => new Blob([JSON.stringify(backupData())], { type: 'application/json' });
-const backupName = () => 'پشتیبان-سناریو-' + C.todayJ().replace(/-/g, '') + '.json';
-function doBackup() {
-  shareFile(backupBlob(), backupName()).then(r => {
+async function backupBlob(withImgs) {
+  const d = backupData();
+  if (withImgs) d.imgData = await imgPayload();
+  return new Blob([JSON.stringify(d)], { type: 'application/json' });
+}
+const backupName = noImgs => 'پشتیبان-سناریو-' + (noImgs ? 'بدون-عکس-' : '') + C.todayJ().replace(/-/g, '') + '.json';
+async function doBackup(noImgs) {
+  noImgs = noImgs === true;
+  const nImg = noImgs ? 0 : new Set(C.allImgIds(S)).size;
+  if (nImg) toast('آماده کردن پشتیبان با ' + C.fa(nImg) + ' عکس…', null, null, 8000);
+  let blob;
+  try { blob = await backupBlob(!noImgs); } catch (e) { toast('پشتیبان آماده نشد: ' + (e && e.message || e), null, null, 6000); return; }
+  const name = backupName(noImgs);
+  let r = await shareFile(blob, name);
+  if (r === 'notallowed') {
+    // آماده کردن عکس‌ها طول کشید؛ iOS برای ذخیره یک لمس تازه می‌خواهد
+    $('#toast').classList.remove('on');
+    r = await new Promise(res => sheet('پشتیبان آماده‌ست', (b, close) => {
+      let done = false;
+      b.append(h('div', { class: 'mut', style: { textAlign: 'center', marginBottom: '12px' } }, 'حجم: ' + C.fa((blob.size / 1048576).toFixed(1)) + ' مگابایت' + (nImg ? '، با ' + C.fa(nImg) + ' عکس' : '')),
+        h('button', { class: 'btn', onclick: async () => { done = true; const x = await shareFile(blob, name); close(); res(x); } }, '💾 ذخیره یا ارسال'));
+      return () => { if (!done) res(false); };
+    }));
+  }
+  ((r) => {
     // در برنامه‌ی نصب‌شده روی آیفون، دانلود معمولاً جایی ذخیره نمی‌شود؛ فقط اشتراک موفق حساب است
     if (r === 'shared' || (r === 'downloaded' && !navigator.standalone)) { S.settings.lastBackup = Date.now(); save(); toast('پشتیبان گرفته شد ✓'); if (!location.hash || location.hash === '#/') route(); }
     else if (r === 'downloaded') toast('اگه فایل ذخیره نشد، از Safari باز کن و دوباره پشتیبان بگیر.', null, null, 6000);
-  });
+  })(r);
 }
 /* ================= انبار IndexedDB: نسخه‌های خودکار، پوشه‌ی پشتیبان، عکس‌ها ================= */
 const IDB = (() => {
@@ -1571,13 +1599,152 @@ const IDB = (() => {
   };
 })();
 
+/* ================= عکس‌ها: روی همین دستگاه (IndexedDB)، کوچک‌شده ================= */
+const imgUrls = new Map();
+async function imgUrl(id) {
+  if (imgUrls.has(id)) return imgUrls.get(id);
+  const v = await IDB.get('imgs', id).catch(() => null); if (!v) return '';
+  const u = URL.createObjectURL(v.blob); imgUrls.set(id, u); return u;
+}
+async function shrinkImage(file) {
+  const MAX = 1600;
+  let src;
+  try { src = await createImageBitmap(file); }
+  catch (e) { src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('img')); im.src = URL.createObjectURL(file); }); }
+  const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight, k = Math.min(1, MAX / Math.max(w0, h0));
+  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
+  const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  if (src.close) src.close();
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+  if (!blob) throw new Error('jpeg');
+  return { blob, w: cv.width, h: cv.height };
+}
+async function addImages(files, arr) {
+  let n = 0;
+  for (const f of files) {
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name || '')) continue;
+    try { const r = await shrinkImage(f); const id = C.uid(); await IDB.put('imgs', id, { blob: r.blob, w: r.w, h: r.h, at: Date.now() }); arr.push({ id, cap: '' }); n++; }
+    catch (e) { /* این عکس خوانده نشد */ }
+  }
+  return n;
+}
+function pickFiles(cb) {
+  const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+  inp.addEventListener('change', () => { const fs = [...inp.files]; inp.remove(); if (fs.length) cb(fs); });
+  document.body.append(inp); inp.click();
+}
+/* ردیف عکس‌ها با دکمه‌ی افزودن؛ روی لپ‌تاپ می‌شود عکس را کشید و انداخت */
+function imgStrip(arr, onChange, big) {
+  const box = h('div', { class: 'imgs' + (big ? ' big' : '') });
+  const add = async fs => {
+    toast('در حال آماده کردن ' + C.fa(fs.length) + ' عکس…', null, null, 20000);
+    const n = await addImages(fs, arr);
+    if (n) { onChange(); toast(C.fa(n) + ' عکس اضافه شد ✓'); } else toast('عکسی اضافه نشد');
+    draw();
+  };
+  const draw = () => {
+    box.innerHTML = '';
+    arr.forEach((im, i) => {
+      const t = h('button', { class: 'thumb', onclick: () => imgViewer(arr, i, onChange, draw), 'aria-label': 'عکس ' + (i + 1) });
+      imgUrl(im.id).then(u => { if (u) t.style.backgroundImage = 'url("' + u + '")'; else t.classList.add('miss'); });
+      if (im.cap) t.append(h('span', null, im.cap));
+      box.append(t);
+    });
+    box.append(h('button', { class: 'thumb addimg', onclick: () => pickFiles(add) }, h('b', null, '📷'), 'عکس'));
+  };
+  box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('drop'); });
+  box.addEventListener('dragleave', () => box.classList.remove('drop'));
+  box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('drop'); const fs = [...(e.dataTransfer.files || [])]; if (fs.length) add(fs); });
+  draw();
+  return box;
+}
+/* عکس‌های کوچک روی کارت‌ها (فقط نمایش) */
+function thumbsRow(arr) {
+  if (!arr || !arr.length) return null;
+  const row = h('div', { class: 'tthumbs' });
+  arr.slice(0, 4).forEach(im => { const t = h('i'); imgUrl(im.id).then(u => { if (u) t.style.backgroundImage = 'url("' + u + '")'; }); row.append(t); });
+  if (arr.length > 4) row.append(h('span', null, '+' + C.fa(arr.length - 4)));
+  return row;
+}
+/* نمایش تمام‌صفحه: ورق زدن، توضیح، حذف */
+function imgViewer(arr, start, onChange, redraw) {
+  if (!arr.length) return;
+  let i = start;
+  const cnt = h('span');
+  const track = h('div', { class: 'ivs', dir: 'ltr' });
+  const cap = h('input', { type: 'text', placeholder: 'توضیح عکس (مثلاً: نور این‌جوری باشه)', dir: 'rtl' });
+  const close = () => { document.removeEventListener('keydown', keys); ov.remove(); redraw(); };
+  const go2 = k => { track.scrollTo({ left: k * track.clientWidth, behavior: 'smooth' }); };
+  const keys = e => { if (e.target === cap) return; if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go2(Math.min(arr.length - 1, i + 1)); else if (e.key === 'ArrowRight') go2(Math.max(0, i - 1)); };
+  const del = () => {
+    const k = i, im = arr.splice(k, 1)[0]; onChange(); close();
+    toast('عکس حذف شد', () => { arr.splice(Math.min(k, arr.length), 0, im); onChange(); redraw(); });
+  };
+  const ov = h('div', { class: 'iv' },
+    h('div', { class: 'ivt' }, h('button', { onclick: close }, '✕ بستن'), cnt, h('button', { onclick: del }, '🗑 حذف')),
+    track, h('div', { class: 'ivc' }, cap));
+  arr.forEach(im => { const img = h('img', { alt: '' }); imgUrl(im.id).then(u => { img.src = u; }); track.append(h('div', { class: 'ivslide' }, img)); });
+  const sync = () => { cnt.textContent = C.fa(i + 1) + ' از ' + C.fa(arr.length); cap.value = arr[i] ? arr[i].cap : ''; };
+  track.addEventListener('scroll', () => { const k = Math.round(track.scrollLeft / Math.max(1, track.clientWidth)); if (k !== i && arr[k]) { i = k; sync(); } }, { passive: true });
+  cap.addEventListener('input', () => { if (arr[i]) { arr[i].cap = cap.value; onChange(); } });
+  document.addEventListener('keydown', keys);
+  document.body.append(ov);
+  requestAnimationFrame(() => { track.scrollLeft = start * track.clientWidth; sync(); });
+}
+function buildPhotos(app) {
+  const s = cur;
+  app.append(h('div', { class: 'bhint', style: { margin: '0 4px 10px' } }, 'رفرنس‌های این سناریو: لوکیشن، لباس، نور، محصول، اسکرین‌شات ریلزهای نمونه… با لمس هر عکس می‌تونی توضیح بنویسی. توی خروجی PDF هم می‌شه عکس‌ها رو آورد.'),
+    imgStrip(s.imgs, () => { touch(); const b = document.querySelector('.seg button:nth-child(3)'); if (b) b.textContent = 'عکس‌ها' + (s.imgs.length ? ' ' + C.fa(s.imgs.length) : ''); }, true));
+}
+/* برای پشتیبان: عکس‌ها به شکل متن (base64) */
+const blobToData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function imgPayload() {
+  const out = {};
+  for (const id of new Set(C.allImgIds(S))) {
+    const v = await IDB.get('imgs', id).catch(() => null);
+    if (v) out[id] = { d: await blobToData(v.blob), w: v.w, h: v.h };
+  }
+  return out;
+}
+async function importImgs(data) {
+  if (!data || typeof data !== 'object') return 0;
+  let n = 0;
+  for (const id of Object.keys(data)) {
+    const x = data[id]; if (!x || typeof x.d !== 'string' || !/^data:image\//.test(x.d)) continue;
+    if (await IDB.get('imgs', id).catch(() => null)) continue;
+    const blob = await (await fetch(x.d)).blob();
+    await IDB.put('imgs', id, { blob, w: +x.w || 0, h: +x.h || 0, at: Date.now() }); n++;
+  }
+  return n;
+}
+/* عکس‌هایی که دیگر جایی (نه در برنامه، نه در نسخه‌های خودکار) استفاده نمی‌شوند پاک می‌شوند */
+async function imgGC() {
+  try {
+    const keep = new Set(C.allImgIds(S)), snaps = [];
+    for (const k of await IDB.keys('snaps')) { const v = await IDB.get('snaps', k); if (v) snaps.push(v.data); }
+    for (const id of await IDB.keys('imgs')) {
+      if (keep.has(id) || snaps.some(d => d.includes(id))) continue;
+      const v = await IDB.get('imgs', id); if (v && Date.now() - (v.at || 0) < 864e5) continue;
+      await IDB.del('imgs', id);
+    }
+  } catch (e) { /* بعداً دوباره */ }
+}
+function storageInfo() {
+  const el = h('div', { class: 'mut sm', style: { textAlign: 'center' } });
+  const n = new Set(C.allImgIds(S)).size;
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => {
+    el.textContent = (n ? C.fa(n) + ' عکس، ' : '') + 'فضای استفاده‌شده‌ی برنامه: ' + C.fa(((e.usage || 0) / 1048576).toFixed(1)) + ' مگابایت';
+  }).catch(() => {});
+  return el;
+}
+
 /* ---------- نسخه‌ی خودکار روزانه داخل برنامه (۷ روز آخر) ---------- */
 const SNAP_KEEP = 7, isDayKey = k => /^\d{4}-\d{2}-\d{2}$/.test(k);
 const snapOf = () => ({ at: Date.now(), data: JSON.stringify(S), n: { s: S.scripts.length, t: S.notes.length + S.ideas.length + S.myNotes.length + S.todos.length } });
 async function dailySnap() {
   try {
     const today = C.todayJ(), keys = (await IDB.keys('snaps')).filter(isDayKey);
-    if (!keys.includes(today)) { await IDB.put('snaps', today, snapOf()); keys.push(today); }
+    if (!keys.includes(today)) { await IDB.put('snaps', today, snapOf()); keys.push(today); setTimeout(imgGC, 3000); }
     const old = keys.sort().reverse().slice(SNAP_KEEP);
     for (const k of old) await IDB.del('snaps', k);
   } catch (e) { /* مرورگر IndexedDB نداد؛ بقیه‌ی برنامه کار می‌کند */ }
@@ -1604,7 +1771,7 @@ function backupBanner() {
   const bar = h('div', { class: 'bkbar' + (late ? ' late' : '') },
     h('span', { class: 'm' }, h('b', null, !last ? '☁️ هنوز پشتیبان نگرفتی' : late ? '⚠️ ' + C.fa(days) + ' روزه پشتیبان نگرفتی' : '☁️ پشتیبان امروز'),
       h('span', null, 'یه لمس، بعد «Save to Files» و iCloud Drive')),
-    h('button', { class: 'btn sm', onclick: doBackup }, 'پشتیبان'),
+    h('button', { class: 'btn sm', onclick: () => doBackup() }, 'پشتیبان'),
     h('button', { class: 'x', 'aria-label': 'امروز نه', onclick: () => { S.settings.bkDismiss = today; save(); bar.remove(); } }, '✕'));
   return bar;
 }
@@ -1623,7 +1790,7 @@ async function folderBackup(ask, quiet) {
     const today = C.todayJ(), json = JSON.stringify(S);
     if (quiet ? json === folderLast : S.settings.bkFolderDay === today && !ask) { folderState = 'ok'; return 'ok'; }
     const w = await (await dir.getFileHandle(backupName(), { create: true })).createWritable();
-    await w.write(backupBlob()); await w.close();
+    await w.write(await backupBlob(true)); await w.close();
     folderLast = json; folderState = 'ok';
     S.settings.bkFolderDay = today; S.settings.lastBackup = Date.now(); save();
     // پشتیبان‌های قدیمی‌تر از ۳۰ روز پاک می‌شوند
@@ -1647,7 +1814,9 @@ function backupSheet() {
   sheet('پشتیبان‌گیری', (b, close) => {
     const last = S.settings.lastBackup;
     b.append(h('button', { class: 'btn', onclick: () => { close(); doBackup(); } }, '💾 پشتیبان بگیر (ذخیره‌ی فایل)'),
-      h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '6px 0 4px' } }, last ? 'آخرین پشتیبان: ' + C.relTime(last) : 'هنوز پشتیبان نگرفتی'));
+      C.allImgIds(S).length ? h('button', { class: 'btn sec', style: { marginTop: '8px' }, onclick: () => { close(); doBackup(true); } }, '⚡ پشتیبان سریع بدون عکس') : null,
+      h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '6px 0 4px' } }, last ? 'آخرین پشتیبان: ' + C.relTime(last) : 'هنوز پشتیبان نگرفتی'),
+      storageInfo());
 
     const every = S.settings.bkEvery == null ? 1 : +S.settings.bkEvery;
     const chips = h('div', { class: 'chips', style: { flexWrap: 'wrap' } },
@@ -1693,9 +1862,11 @@ function doRestore() {
     const f = inp.files[0]; inp.remove(); if (!f) return;
     try {
       const data = JSON.parse(await f.text());
+      if (!data || typeof data !== 'object' || !(Array.isArray(data.scripts) || Array.isArray(data.clients))) throw new Error('bad');
+      const nImg = await importImgs(data.imgData);
       const r = C.mergeBackup(S, data);
       save(); route();
-      toast('بازگردانی شد: ' + C.fa(r.added) + ' سناریوی تازه، ' + C.fa(r.updated) + ' به‌روزشده' + (r.other ? '، ' + C.fa(r.other) + ' یادداشت و ایده' : ''), null, null, 5000);
+      toast('بازگردانی شد: ' + C.fa(r.added) + ' سناریوی تازه، ' + C.fa(r.updated) + ' به‌روزشده' + (r.other ? '، ' + C.fa(r.other) + ' یادداشت و ایده' : '') + (nImg ? '، ' + C.fa(nImg) + ' عکس' : ''), null, null, 5000);
     } catch (e) { toast('این فایل، پشتیبان برنامه‌ی سناریو نیست یا خراب است.', null, null, 5000); }
   });
   document.body.append(inp); inp.click();
@@ -1704,11 +1875,17 @@ function doRestore() {
 async function exportPdf() {
   commit();
   const s = cur;
+  let withPics = false;
   sheet('خروجی PDF', async (b, close) => {
+    if (s.imgs.length) await new Promise(res => {
+      const box = h('div', null, h('div', { class: 'mut', style: { marginBottom: '10px' } }, 'این سناریو ' + C.fa(s.imgs.length) + ' عکس داره.'),
+        h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => { withPics = true; box.remove(); res(); } }, 'PDF با عکس‌ها'), h('button', { class: 'btn sec', onclick: () => { box.remove(); res(); } }, 'بدون عکس')));
+      b.append(box);
+    });
     const msg = h('div', null, 'در حال ساخت صفحه‌ها…'), bar = h('i'), prog = h('div', { class: 'prog' }, bar);
     b.append(msg, prog);
     try {
-      const bytes = await renderPdf(s, (i, n) => { bar.style.width = Math.round(i / n * 100) + '%'; msg.textContent = 'صفحه‌ی ' + C.fa(i) + ' از ' + C.fa(n); });
+      const bytes = await renderPdf(s, withPics, (i, n) => { bar.style.width = Math.round(i / n * 100) + '%'; msg.textContent = 'صفحه‌ی ' + C.fa(i) + ' از ' + C.fa(n); });
       const blob = new Blob([bytes], { type: 'application/pdf' });
       msg.textContent = 'آماده شد (' + C.fa((blob.size / 1024 / 1024).toFixed(1)) + ' مگابایت).';
       prog.remove();
@@ -1717,7 +1894,7 @@ async function exportPdf() {
     } catch (e) { msg.textContent = 'ساخت PDF نشد: ' + (e && e.message || e); prog.remove(); }
   });
 }
-async function renderPdf(s, onProg) {
+async function renderPdf(s, withPics, onProg) {
   try { await Promise.all([document.fonts.load('24px Vazirmatn'), document.fonts.load('bold 24px Vazirmatn')]); } catch (e) { /* با فونت سیستم */ }
   const g = C.GEOM, K = 2; // هر پوینت = ۲ پیکسل (حدود ۱۴۴ نقطه در اینچ)
   const cv = document.createElement('canvas'); cv.width = Math.round(g.W * K); cv.height = Math.round(g.H * K);
@@ -1726,7 +1903,7 @@ async function renderPdf(s, onProg) {
   const measure = (t, bold) => { ctx.font = font(bold, g.fs); return ctx.measureText(t).width / K; };
   const beats = s.mode === 'beats';
   const { pages } = C.layout(beats ? C.beatsToBlocks(s) : s.blocks, measure);
-  const total = pages.length + 1 + ((s.caption + s.tags + s.cover).trim() ? 1 : 0);
+  const total = pages.length + 1 + ((s.caption + s.tags + s.cover).trim() ? 1 : 0) + (withPics ? s.imgs.length : 0);
   const imgs = [];
   const blank = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; ctx.direction = 'rtl'; ctx.textBaseline = 'alphabetic'; };
   const text = (t, x, y, align, bold, pt) => { ctx.font = font(bold, pt || g.fs); ctx.textAlign = align; ctx.fillText(t, x * K, y * K); };
@@ -1788,6 +1965,20 @@ async function renderPdf(s, onProg) {
       lines.slice(i, i + per).forEach((l, k) => text(l, g.W - g.right, g.top + (k + 2) * g.lh + g.lh * 0.72, 'right', false));
       await grab();
     }
+  }
+  // عکس‌های رفرنس: هر عکس یک صفحه با توضیحش
+  if (withPics) for (let i = 0; i < s.imgs.length; i++) {
+    const im = s.imgs[i], v = await IDB.get('imgs', im.id).catch(() => null); if (!v) continue;
+    let bmp; try { bmp = await createImageBitmap(v.blob); } catch (e) { continue; }
+    blank(); ctx.fillStyle = '#888';
+    text('عکس ' + C.fa(i + 1) + ' از ' + C.fa(s.imgs.length), g.W - g.right, g.top - 30, 'right', false, 10);
+    const capL = im.cap.trim() ? C.wrap(im.cap.trim(), g.W - g.left - g.right, x => measure(x, false)).slice(0, 6) : [];
+    const bw = g.W - g.left - g.right, bh = g.H - g.top - g.bottom - capL.length * 21 - (capL.length ? 16 : 0);
+    const k = Math.min(bw / bmp.width, bh / bmp.height), dw = bmp.width * k, dh = bmp.height * k, dx = g.left + (bw - dw) / 2;
+    ctx.drawImage(bmp, dx * K, g.top * K, dw * K, dh * K);
+    ctx.fillStyle = '#111'; let y = g.top + dh + 26;
+    capL.forEach(l => { text(l, g.W / 2, y, 'center', false, 12); y += 21; });
+    await grab();
   }
   return C.buildPdf(imgs, g.W, g.H);
 }

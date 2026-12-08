@@ -38,7 +38,7 @@
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
-      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], created: now, updated: now,
+      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], imgs: [], created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
   const beatHas = b => !!b.text.trim();
@@ -93,6 +93,7 @@
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     o.blocks = cleanBlocks(o.blocks);
     o.beats = cleanBeats(src.beats);
+    o.imgs = cleanImgs(src.imgs);
     delete o.template;
     // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه سه‌بخشی می‌شوند
     if (src.mode !== 'film' && src.mode !== 'beats') o.mode = o.blocks.some(b => b.x.trim()) ? 'film' : 'beats';
@@ -108,18 +109,22 @@
     return o;
   }
   /* ---------- یادداشت‌های هر مشتری؛ هر یادداشت جدا ذخیره می‌شود ---------- */
-  function newNote(clientId, text) { const now = Date.now(); return { id: uid(), clientId: clientId || '', text: text || '', created: now, updated: now }; }
+  /* عکس‌ها: فقط شناسه و توضیح اینجا؛ خود عکس در IndexedDB */
+  const cleanImgs = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === 'object' && x.id).map(x => ({ id: String(x.id), cap: String(x.cap == null ? '' : x.cap) }));
+  const hasBody = n => !!(n.text.trim() || n.imgs.length);
+  const allImgIds = st => [].concat(st.scripts || [], st.notes || [], st.ideas || [], st.myNotes || []).flatMap(x => x.imgs || []).map(x => x.id);
+  function newNote(clientId, text) { const now = Date.now(); return { id: uid(), clientId: clientId || '', text: text || '', imgs: [], created: now, updated: now }; }
   function cleanNote(n) {
     const o = Object.assign(newNote(), n && typeof n === 'object' ? n : {});
-    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done;
+    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done; o.imgs = cleanImgs(o.imgs);
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
   /* ---------- صندوق ایده: ایده‌های بی‌مشتری ---------- */
-  function newIdea(text) { const now = Date.now(); return { id: uid(), text: text || '', created: now, updated: now }; }
+  function newIdea(text) { const now = Date.now(); return { id: uid(), text: text || '', imgs: [], created: now, updated: now }; }
   function cleanIdea(n) {
     const o = Object.assign(newIdea(), n && typeof n === 'object' ? n : {});
-    o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done;
+    o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done; o.imgs = cleanImgs(o.imgs);
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
@@ -160,10 +165,10 @@
     const s = Object.assign(fresh ? newState() : { v: 1, clients: [], scripts: [], notes: [], settings: {} }, fresh ? {} : st);
     s.clients = (Array.isArray(s.clients) ? s.clients : []).map(cleanClient);
     s.scripts = (Array.isArray(s.scripts) ? s.scripts : []).map(cleanScript);
-    s.notes = (Array.isArray(s.notes) ? s.notes : []).map(cleanNote).filter(n => n.text.trim());
-    s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(n => n.text.trim());
+    s.notes = (Array.isArray(s.notes) ? s.notes : []).map(cleanNote).filter(hasBody);
+    s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(hasBody);
     s.todos = (Array.isArray(s.todos) ? s.todos : []).map(cleanTodo).filter(n => n.text);
-    s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(n => n.text.trim());
+    s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(hasBody);
     // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
     for (const c of s.clients) {
       if (!c.notes.trim()) continue;
@@ -669,7 +674,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
