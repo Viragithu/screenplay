@@ -184,11 +184,7 @@ function viewHome() {
   app.append(h('div', { class: 'bar' }, h('h1', null, 'مشتری‌ها'), ib('more', homeMenu, 'منو')));
 
   if (loadError) app.append(h('div', { class: 'warnbox' }, h('span', { style: { flex: 1 } }, 'داده‌های قبلی برنامه خوانده نشد. یه نسخه‌ش کنار گذاشته شده. اگه فایل پشتیبان داری، از منوی ⋯ «بازگردانی» رو بزن.')));
-  const lastB = S.settings.lastBackup || 0;
-  if (S.scripts.length >= 3 && Date.now() - lastB > 14 * 864e5) {
-    app.append(h('div', { class: 'warnbox' }, h('span', { style: { flex: 1 } }, lastB ? 'بیش از دو هفته است که پشتیبان نگرفته‌ای.' : 'هنوز از سناریوها پشتیبان نگرفته‌ای. اگر گوشی عوض شود یا برنامه پاک شود، همه‌چیز از بین می‌رود.'),
-      h('button', { class: 'btn sm', onclick: doBackup }, 'پشتیبان')));
-  }
+  const bb = backupBanner(); if (bb) app.append(bb);
 
   const q = h('input', { type: 'search', placeholder: 'جستجو در همه‌ی سناریوها…', value: homeQ });
   const results = h('div');
@@ -497,7 +493,7 @@ function weekPlan() {
 function homeMenu() {
   sheet('منو', (b, close) => {
     b.append(menu([
-      ['💾', 'پشتیبان‌گیری (ذخیره‌ی فایل)', () => { close(); doBackup(); }],
+      ['💾', 'پشتیبان‌گیری و نسخه‌های خودکار', () => { close(); backupSheet(); }],
       ['📂', 'بازگردانی از فایل پشتیبان', () => { close(); doRestore(); }],
       ['✍️', 'نام تو (روی خروجی PDF)', () => { close(); editAuthor(); }],
       hasPin() ? ['🔒', 'عوض کردن یا برداشتن رمز ورود', () => { close(); pinManage(); }]
@@ -1540,14 +1536,155 @@ function exportText() {
   commit();
   shareFile(new Blob([C.toText(cur)], { type: 'text/plain;charset=utf-8' }), fileName(cur, 'txt'));
 }
+function backupData() {
+  const settings = Object.assign({}, S.settings);
+  for (const k of ['pin', 'bkDismiss', 'bkFolderDay']) delete settings[k];
+  return { app: 'screenplay', at: new Date().toISOString(), ...S, settings };
+}
+const backupBlob = () => new Blob([JSON.stringify(backupData())], { type: 'application/json' });
+const backupName = () => 'پشتیبان-سناریو-' + C.todayJ().replace(/-/g, '') + '.json';
 function doBackup() {
-  const d = new Date(), stamp = C.todayJ().replace(/-/g, '');
-  const settings = Object.assign({}, S.settings); delete settings.pin;
-  const blob = new Blob([JSON.stringify({ app: 'screenplay', at: d.toISOString(), ...S, settings })], { type: 'application/json' });
-  shareFile(blob, 'پشتیبان-سناریو-' + stamp + '.json').then(r => {
+  shareFile(backupBlob(), backupName()).then(r => {
     // در برنامه‌ی نصب‌شده روی آیفون، دانلود معمولاً جایی ذخیره نمی‌شود؛ فقط اشتراک موفق حساب است
-    if (r === 'shared' || (r === 'downloaded' && !navigator.standalone)) { S.settings.lastBackup = Date.now(); save(); if (!location.hash || location.hash === '#/') route(); }
+    if (r === 'shared' || (r === 'downloaded' && !navigator.standalone)) { S.settings.lastBackup = Date.now(); save(); toast('پشتیبان گرفته شد ✓'); if (!location.hash || location.hash === '#/') route(); }
     else if (r === 'downloaded') toast('اگه فایل ذخیره نشد، از Safari باز کن و دوباره پشتیبان بگیر.', null, null, 6000);
+  });
+}
+/* ================= انبار IndexedDB: نسخه‌های خودکار، پوشه‌ی پشتیبان، عکس‌ها ================= */
+const IDB = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res, rej) => {
+    if (!window.indexedDB) { rej(new Error('no idb')); return; }
+    const r = indexedDB.open('screenplay_db', 1);
+    r.onupgradeneeded = () => { const d = r.result; for (const n of ['snaps', 'kv', 'imgs']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { p = null; rej(r.error); };
+  }));
+  const tx = (store, mode, fn) => open().then(d => new Promise((res, rej) => {
+    const t = d.transaction(store, mode), q = fn(t.objectStore(store));
+    t.oncomplete = () => res(q ? q.result : undefined); t.onerror = t.onabort = () => rej(t.error);
+  }));
+  return {
+    get: (st, k) => tx(st, 'readonly', s => s.get(k)),
+    put: (st, k, v) => tx(st, 'readwrite', s => { s.put(v, k); }),
+    del: (st, k) => tx(st, 'readwrite', s => { s.delete(k); }),
+    keys: st => tx(st, 'readonly', s => s.getAllKeys()),
+  };
+})();
+
+/* ---------- نسخه‌ی خودکار روزانه داخل برنامه (۷ روز آخر) ---------- */
+const SNAP_KEEP = 7, isDayKey = k => /^\d{4}-\d{2}-\d{2}$/.test(k);
+const snapOf = () => ({ at: Date.now(), data: JSON.stringify(S), n: { s: S.scripts.length, t: S.notes.length + S.ideas.length + S.myNotes.length + S.todos.length } });
+async function dailySnap() {
+  try {
+    const today = C.todayJ(), keys = (await IDB.keys('snaps')).filter(isDayKey);
+    if (!keys.includes(today)) { await IDB.put('snaps', today, snapOf()); keys.push(today); }
+    const old = keys.sort().reverse().slice(SNAP_KEEP);
+    for (const k of old) await IDB.del('snaps', k);
+  } catch (e) { /* مرورگر IndexedDB نداد؛ بقیه‌ی برنامه کار می‌کند */ }
+}
+async function restoreSnap(key) {
+  const v = await IDB.get('snaps', key); if (!v) { toast('این نسخه پیدا نشد'); return; }
+  await IDB.put('snaps', 'undo', snapOf()); // حال فعلی، اگر پشیمان شدی
+  const prev = S, st = C.migrate(JSON.parse(v.data));
+  st.settings = S.settings; S = st; save(); go('#/');
+  toast('برگشت به نسخه‌ی ' + snapLabel(key), () => { S = prev; save(); route(); });
+}
+const snapLabel = k => k === 'undo' ? 'قبل از آخرین برگشت' : (C.daysUntil(k) === 0 ? 'امروز' : C.daysUntil(k) === -1 ? 'دیروز' : C.fa(-C.daysUntil(k)) + ' روز پیش') + ' (' + C.fmtJ(k) + ')';
+
+/* ---------- یادآور پشتیبان روی صفحه‌ی اول ---------- */
+function backupBanner() {
+  const every = S.settings.bkEvery == null ? 1 : +S.settings.bkEvery;
+  if (!every || !(S.scripts.length || S.notes.length || S.ideas.length || S.todos.length || S.myNotes.length)) return null;
+  const today = C.todayJ(), last = S.settings.lastBackup || 0;
+  const days = last ? -C.daysUntil(C.todayJ(last)) : 1e9;
+  if (days < every || S.settings.bkDismiss === today) return null;
+  const late = days !== 1e9 && days >= Math.max(3, every * 2);
+  if (folderState === 'perm') return h('div', { class: 'bkbar' }, h('span', { class: 'm' }, h('b', null, '📁 پشتیبان خودکار پوشه'), h('span', null, 'مرورگر برای نوشتن در پوشه اجازه می‌خواد.')),
+    h('button', { class: 'btn sm', onclick: async () => { const r = await folderBackup(true); toast(r === 'ok' ? 'پشتیبان در پوشه ذخیره شد ✓' : 'اجازه داده نشد'); route(); } }, 'اجازه'));
+  const bar = h('div', { class: 'bkbar' + (late ? ' late' : '') },
+    h('span', { class: 'm' }, h('b', null, !last ? '☁️ هنوز پشتیبان نگرفتی' : late ? '⚠️ ' + C.fa(days) + ' روزه پشتیبان نگرفتی' : '☁️ پشتیبان امروز'),
+      h('span', null, 'یه لمس، بعد «Save to Files» و iCloud Drive')),
+    h('button', { class: 'btn sm', onclick: doBackup }, 'پشتیبان'),
+    h('button', { class: 'x', 'aria-label': 'امروز نه', onclick: () => { S.settings.bkDismiss = today; save(); bar.remove(); } }, '✕'));
+  return bar;
+}
+
+/* ---------- پشتیبان خودکار در یک پوشه (Chrome و Edge روی لپ‌تاپ) ---------- */
+const canFolder = () => typeof window.showDirectoryPicker === 'function';
+let folderState = '', folderLast = '';
+async function folderBackup(ask, quiet) {
+  if (!canFolder() && !window.__testDir) return 'none';
+  let dir; try { dir = window.__testDir || await IDB.get('kv', 'bkDir'); } catch (e) { return 'none'; }
+  if (!dir) { folderState = 'none'; return 'none'; }
+  try {
+    let perm = await dir.queryPermission({ mode: 'readwrite' });
+    if (perm !== 'granted' && ask) perm = await dir.requestPermission({ mode: 'readwrite' });
+    if (perm !== 'granted') { folderState = 'perm'; return 'perm'; }
+    const today = C.todayJ(), json = JSON.stringify(S);
+    if (quiet ? json === folderLast : S.settings.bkFolderDay === today && !ask) { folderState = 'ok'; return 'ok'; }
+    const w = await (await dir.getFileHandle(backupName(), { create: true })).createWritable();
+    await w.write(backupBlob()); await w.close();
+    folderLast = json; folderState = 'ok';
+    S.settings.bkFolderDay = today; S.settings.lastBackup = Date.now(); save();
+    // پشتیبان‌های قدیمی‌تر از ۳۰ روز پاک می‌شوند
+    for await (const [n, hd] of dir.entries()) {
+      const m = /^پشتیبان-سناریو-(\d{4})(\d{2})(\d{2})\.json$/.exec(n);
+      if (m && hd.kind === 'file' && C.daysUntil(m[1] + '-' + m[2] + '-' + m[3]) < -30) await dir.removeEntry(n);
+    }
+    return 'ok';
+  } catch (e) { folderState = 'err'; return 'err'; }
+}
+async function pickFolder() {
+  try {
+    const dir = await window.showDirectoryPicker({ id: 'screenplay-backup', mode: 'readwrite' });
+    await IDB.put('kv', 'bkDir', dir); S.settings.bkFolderDay = '';
+    const r = await folderBackup(true);
+    toast(r === 'ok' ? 'از این به بعد هر روز خودش در «' + dir.name + '» پشتیبان می‌گیره ✓' : 'نوشتن در این پوشه ممکن نشد', null, null, 5000);
+  } catch (e) { if (e && e.name !== 'AbortError') toast('پوشه انتخاب نشد'); }
+}
+
+function backupSheet() {
+  sheet('پشتیبان‌گیری', (b, close) => {
+    const last = S.settings.lastBackup;
+    b.append(h('button', { class: 'btn', onclick: () => { close(); doBackup(); } }, '💾 پشتیبان بگیر (ذخیره‌ی فایل)'),
+      h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '6px 0 4px' } }, last ? 'آخرین پشتیبان: ' + C.relTime(last) : 'هنوز پشتیبان نگرفتی'));
+
+    const every = S.settings.bkEvery == null ? 1 : +S.settings.bkEvery;
+    const chips = h('div', { class: 'chips', style: { flexWrap: 'wrap' } },
+      [[1, 'هر روز'], [3, 'هر ۳ روز'], [7, 'هفته‌ای یه بار'], [0, 'خاموش']].map(([v, l]) => h('button', { class: 'chip' + (every === v ? ' on' : ''), onclick: e => {
+        S.settings.bkEvery = v; S.settings.bkDismiss = ''; save(); chips.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); e.currentTarget.classList.add('on'); if (!location.hash || location.hash === '#/') route();
+      } }, l)));
+    b.append(h('h2', null, 'یادآوری روی صفحه‌ی اول'), chips);
+
+    if (canFolder()) {
+      const st = h('div', { class: 'mut sm' }, '…'), acts = h('div', { class: 'btns', style: { marginTop: '8px' } });
+      b.append(h('h2', null, '📁 پشتیبان خودکار در پوشه (لپ‌تاپ)'), h('div', { class: 'card', style: { padding: '12px' } }, st, acts));
+      IDB.get('kv', 'bkDir').then(dir => {
+        acts.append(h('button', { class: 'btn sm', onclick: () => { close(); pickFolder(); } }, dir ? 'عوض کردن پوشه' : 'انتخاب پوشه'));
+        if (dir) {
+          st.textContent = 'هر روز که برنامه رو باز کنی، خودش در پوشه‌ی «' + dir.name + '» پشتیبان می‌گیره. پشتیبان‌های قدیمی‌تر از ۳۰ روز پاک می‌شن.' + (folderState === 'perm' ? ' (منتظر اجازه‌ی مرورگر)' : '');
+          acts.append(h('button', { class: 'btn sm sec', onclick: async () => { await IDB.del('kv', 'bkDir'); folderState = 'none'; close(); toast('پشتیبان پوشه خاموش شد'); } }, 'خاموش'));
+        } else st.textContent = 'یه پوشه انتخاب کن (بهتره پوشه‌ی Google Drive یا OneDrive باشه). از اون به بعد هر روز خودش، بدون پرسیدن، پشتیبان رو اونجا ذخیره می‌کنه.';
+      }).catch(() => { st.textContent = 'این مرورگر اجازه‌ی ذخیره نمی‌ده.'; });
+    }
+
+    const list = h('div', { class: 'card list' }, h('div', { class: 'empty', style: { padding: '12px' } }, '…'));
+    b.append(h('h2', null, '🕘 نسخه‌های خودکار (۷ روز اخیر)'),
+      h('div', { class: 'mut sm', style: { margin: '-4px 4px 8px' } }, 'هر روز اولین بار که برنامه رو باز می‌کنی، خودش یه نسخه نگه می‌داره. اگه چیزی رو اشتباهی پاک کردی، از اینجا برگرد.'), list);
+    IDB.keys('snaps').then(async keys => {
+      keys = keys.filter(k => isDayKey(k) || k === 'undo').sort((a, b) => a === 'undo' ? 1 : b === 'undo' ? -1 : b.localeCompare(a));
+      list.innerHTML = '';
+      if (!keys.length) { list.append(h('div', { class: 'empty', style: { padding: '12px' } }, 'هنوز نسخه‌ای نیست.')); return; }
+      for (const k of keys) {
+        const v = await IDB.get('snaps', k); if (!v) continue;
+        list.append(h('div', { class: 'it', onclick: () => sheet('برگشت به ' + snapLabel(k) + '؟', (b2, close2) => {
+          b2.append(h('div', { class: 'note', style: { cursor: 'default' } }, 'همه‌چیز به حال همون موقع برمی‌گرده. اگه پشیمون شدی، دکمه‌ی «برگردان» هست و حال فعلی هم به اسم «قبل از آخرین برگشت» توی همین لیست می‌مونه.'),
+            h('button', { class: 'btn', onclick: () => { close2(); close(); restoreSnap(k); } }, 'برگرد به این نسخه'));
+        }) }, h('div', { class: 'm' }, h('b', null, snapLabel(k)),
+          h('div', { class: 'sub' }, 'ساعت ' + C.fa(new Date(v.at).toTimeString().slice(0, 5)) + '، ' + C.fa(v.n ? v.n.s : 0) + ' سناریو، ' + C.fa(v.n ? v.n.t : 0) + ' یادداشت و کار')),
+          h('span', { class: 'chev' }, '‹')));
+      }
+    }).catch(() => { list.innerHTML = ''; list.append(h('div', { class: 'empty', style: { padding: '12px' } }, 'این مرورگر نسخه‌ی خودکار رو پشتیبانی نمی‌کنه.')); });
   });
 }
 function doRestore() {
@@ -1663,6 +1800,17 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 document.addEventListener('visibilitychange', () => { if (document.hidden) commit(true); });
 window.addEventListener('pagehide', () => commit(true));
 route();
+const onHome = () => !location.hash || location.hash === '#/';
+async function autoBackups() {
+  await dailySnap();
+  const before = folderState, r = await folderBackup(false);
+  if ((r === 'perm' || before !== folderState) && onHome() && !document.querySelector('#sheets .ov')) route();
+}
+autoBackups();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) autoBackups();
+  else if (folderState === 'ok') folderBackup(false, true); // لپ‌تاپ: آخرین تغییرات هم در پوشه برود
+});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // نسخه‌ی تازه که نصب شد، یک بار صفحه را تازه کن تا گوشی نسخه‌ی جدید را نشان دهد
   const hadCtl = !!navigator.serviceWorker.controller; let reloaded = false;
