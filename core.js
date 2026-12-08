@@ -152,6 +152,24 @@
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
+  /* ---------- بانک قلاب و دعوت به اقدام ---------- */
+  function newBank(kind, text, clientId) { const now = Date.now(); return { id: uid(), kind: kind === 'cta' ? 'cta' : 'hook', text: text || '', clientId: clientId || '', uses: 0, created: now, updated: now }; }
+  function cleanBank(n) {
+    const src = n && typeof n === 'object' ? n : {};
+    const o = Object.assign(newBank(src.kind), src);
+    o.kind = o.kind === 'cta' ? 'cta' : 'hook'; o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text).trim();
+    o.clientId = String(o.clientId || ''); o.uses = Math.max(0, +o.uses || 0);
+    o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
+    return o;
+  }
+  const BANK_SEED = [
+    ['hook', 'اگه [مشکل] داری، این ویدیو رو تا آخر ببین.'], ['hook', '۳ اشتباهی که همه موقع [موضوع] می‌کنن…'],
+    ['hook', 'این کار رو هیچ‌وقت با [چیز] نکن!'], ['hook', 'قبل و بعد رو ببین…'], ['hook', 'سؤالی که هر روز ازمون می‌پرسن: [سؤال]'],
+    ['hook', 'تا حالا فکر کردی چرا [موضوع]؟'], ['hook', 'یه راز درباره‌ی [موضوع] که کسی بهت نمی‌گه…'],
+    ['cta', 'برای مشاوره‌ی رایگان به دایرکت پیام بده.'], ['cta', 'این ویدیو رو برای کسی که لازمش داره بفرست.'],
+    ['cta', 'سیوش کن که بعداً یادت بمونه.'], ['cta', 'نظرت چیه؟ توی کامنت بنویس.'], ['cta', 'برای نوبت، لینک توی بیو.'],
+  ];
+  const seedBank = () => BANK_SEED.map(([k, t], i) => Object.assign(newBank(k, t, ''), { created: Date.now() - i }));
   /* ---------- یادداشت شخصی: کارهای روزمره‌ی خودم و یادداشت‌های خودم (جدا از مشتری‌ها) ---------- */
   function newTodo(text, due) { const now = Date.now(); return { id: uid(), text: text || '', due: due || '', done: false, doneAt: 0, created: now, updated: now }; }
   function cleanTodo(n) {
@@ -193,6 +211,7 @@
     s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(hasBody);
     s.todos = (Array.isArray(s.todos) ? s.todos : []).map(cleanTodo).filter(n => n.text);
     s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(hasBody);
+    s.bank = Array.isArray(s.bank) ? s.bank.map(cleanBank).filter(n => n.text) : seedBank();
     // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
     for (const c of s.clients) {
       if (!c.notes.trim()) continue;
@@ -230,6 +249,7 @@
     mergeList(st.notes, m.notes);
     mergeList(st.todos, m.todos);
     mergeList(st.myNotes, m.myNotes);
+    if (Array.isArray(data.bank)) mergeList(st.bank, m.bank);
     for (const s of m.scripts) {
       const i = st.scripts.findIndex(x => x.id === s.id);
       if (i < 0) { st.scripts.push(s); added++; } else if (s.updated > st.scripts[i].updated) { st.scripts[i] = s; updated++; }
@@ -700,7 +720,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

@@ -169,6 +169,7 @@ function route() {
   leaveEditor();
   window.scrollTo(0, 0);
   if (location.hash === '#/me') return viewMe();
+  if (location.hash === '#/bank') return viewBank();
   if (m && m[1] === 'c' && (getClient(m[2]) || m[2] === 'none')) return viewClient(m[2]);
   if (m && m[1] === 's' && getScript(m[2])) return viewEditor(getScript(m[2]));
   viewHome();
@@ -499,6 +500,7 @@ function homeMenu() {
     b.append(menu([
       ['💾', 'پشتیبان‌گیری و نسخه‌های خودکار', () => { close(); backupSheet(); }],
       ['📂', 'بازگردانی از فایل پشتیبان', () => { close(); doRestore(); }],
+      ['📚', 'بانک قلاب و دعوت به اقدام', () => { close(); go('#/bank'); }],
       ['✍️', 'نام تو (روی خروجی PDF)', () => { close(); editAuthor(); }],
       hasPin() ? ['🔒', 'عوض کردن یا برداشتن رمز ورود', () => { close(); pinManage(); }]
         : ['🔒', 'گذاشتن رمز ورود', () => { close(); pinSetup(); }],
@@ -959,10 +961,16 @@ function beatCard(b, i, updTotal) {
   const ta = autoGrow(h('textarea', { rows: 3, placeholder: 'اینجا بنویس…' }, b.text));
   ta.addEventListener('input', () => { b.text = ta.value; updEst(); updTotal(); saveSoon(); });
   updEst();
+  const kind = b.role === 'hook' ? 'hook' : b.role === 'cta' ? 'cta' : '';
+  const tools = kind ? h('div', { class: 'chips', style: { marginTop: '6px', paddingBottom: '0' } },
+    h('button', { class: 'chip', onclick: () => bankPicker(kind, cur.clientId, t => {
+      setTa(ta, ta.value.trim() ? ta.value.trimEnd() + '\n' + t : t, 0, 0); ta.focus();
+    }) }, '📚 از بانک'),
+    h('button', { class: 'chip', onclick: () => { if (!ta.value.trim()) { toast('اول یه چیزی بنویس'); ta.focus(); return; } bankSave(kind, ta.value.trim(), cur.clientId); } }, '⭐ ذخیره در بانک')) : null;
   return h('div', { class: 'beat' },
     h('div', { class: 'bh' }, h('span', { class: 'bn' }, C.fa(i + 1)), h('b', null, b.name)),
     b.hint ? h('div', { class: 'bhint' }, b.hint) : null,
-    ta, est);
+    ta, est, tools);
 }
 /* سناریوی بازیگری (صحنه و دیالوگ) ↔ سه‌بخشی؛ متن هیچ‌کدام پاک نمی‌شود */
 function toggleFilm() {
@@ -1643,6 +1651,74 @@ const IDB = (() => {
   };
 })();
 
+/* ================= بانک قلاب و دعوت به اقدام ================= */
+const BANK_LABEL = { hook: 'قلاب', cta: 'دعوت به اقدام' };
+const bankFor = (kind, cid) => S.bank.filter(x => x.kind === kind && (!x.clientId || x.clientId === cid));
+function bankRow(x, onPick) {
+  const c = x.clientId ? getClient(x.clientId) : null;
+  return h('div', { class: 'it', onclick: onPick },
+    h('div', { class: 'm' }, h('div', { class: 'btx' }, x.text),
+      h('div', { class: 'sub' }, c ? [h('span', { class: 'dot', style: { background: c.color } }), c.name] : 'همه‌ی مشتری‌ها',
+        x.uses ? h('span', null, '، ' + C.fa(x.uses) + ' بار استفاده') : null)));
+}
+function bankPicker(kind, cid, onPick) {
+  sheet('📚 ' + BANK_LABEL[kind] + ' از بانک', (b, close) => {
+    const q = h('input', { type: 'search', placeholder: 'جستجو…' });
+    const list = h('div');
+    const draw = () => {
+      list.innerHTML = '';
+      const t = q.value.trim();
+      const items = bankFor(kind, cid).filter(x => !t || x.text.includes(t))
+        .sort((a, b2) => (!!b2.clientId - !!a.clientId) || (b2.uses - a.uses) || (b2.created - a.created));
+      if (!items.length) { list.append(h('div', { class: 'empty' }, t ? 'چیزی پیدا نشد.' : 'بانک خالیه. با «⭐ ذخیره در بانک» پرش کن.')); return; }
+      list.append(h('div', { class: 'card list' }, items.map(x => bankRow(x, () => { x.uses++; save(); close(); onPick(x.text); toast('از بانک اومد؛ [ ] ها رو عوض کن'); }))));
+    };
+    q.addEventListener('input', draw);
+    b.append(h('div', { style: { marginBottom: '10px' } }, q), list);
+    draw();
+  });
+}
+function bankSave(kind, text, cid, item) {
+  sheet(item ? 'ویرایش ' + BANK_LABEL[item.kind] : '⭐ ذخیره در بانک', (b, close) => {
+    let k = item ? item.kind : kind, who = item ? item.clientId : (cid || '');
+    const ta = autoGrow(h('textarea', { rows: 3 }, item ? item.text : text));
+    const kinds = h('div', { class: 'seg' });
+    const drawK = () => { kinds.innerHTML = ''; ['hook', 'cta'].forEach(x => kinds.append(h('button', { class: k === x ? 'on' : '', onclick: () => { k = x; drawK(); } }, BANK_LABEL[x]))); };
+    const whoRow = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+    const drawW = () => {
+      whoRow.innerHTML = '';
+      whoRow.append(h('button', { class: 'chip' + (!who ? ' on' : ''), onclick: () => { who = ''; drawW(); } }, 'همه‌ی مشتری‌ها'));
+      S.clients.forEach(c => whoRow.append(h('button', { class: 'chip' + (who === c.id ? ' on' : ''), onclick: () => { who = c.id; drawW(); } }, h('span', { class: 'dot', style: { background: c.color, marginLeft: '6px' } }), c.name)));
+    };
+    drawK(); drawW();
+    b.append(kinds, ta, h('div', { class: 'count', style: { textAlign: 'right' } }, 'جاهای قابل تغییر رو داخل [ ] بنویس، مثل [محصول].'),
+      field('برای', whoRow),
+      h('button', { class: 'btn', onclick: () => {
+        const t = ta.value.trim(); if (!t) { ta.focus(); return; }
+        if (item) Object.assign(item, { kind: k, text: t, clientId: who, updated: Date.now() });
+        else S.bank.push(C.newBank(k, t, who));
+        save(); close(); if (location.hash === '#/bank') route(); toast(item ? 'ذخیره شد' : 'به بانک اضافه شد ⭐');
+      } }, 'ذخیره'));
+    if (item) b.append(h('div', { style: { height: '8px' } }), h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+      const i = S.bank.indexOf(item); if (i >= 0) S.bank.splice(i, 1); save(); close(); route();
+      toast('حذف شد', () => { if (!S.bank.includes(item)) S.bank.splice(Math.min(i, S.bank.length), 0, item); save(); route(); });
+    } }, 'حذف'));
+  });
+}
+const bankTab = { t: 'hook', c: '' };
+function viewBank() {
+  const app = $('#app'); app.innerHTML = '';
+  app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'), h('h1', null, '📚 بانک قلاب و CTA')));
+  const tabB = (k, l) => h('button', { class: bankTab.t === k ? 'on' : '', onclick: () => { bankTab.t = k; viewBank(); } }, l + ' ' + C.fa(S.bank.filter(x => x.kind === k).length));
+  app.append(h('div', { class: 'seg' }, tabB('hook', 'قلاب‌ها'), tabB('cta', 'دعوت به اقدام')));
+  app.append(h('div', { class: 'bhint', style: { margin: '0 4px 10px' } }, 'جمله‌هایی که خوب جواب دادن رو اینجا جمع کن. موقع نوشتن سناریو، زیر «قلاب» و «دعوت به اقدام» دکمه‌ی «📚 از بانک» داری.'));
+  const chips = h('div', { class: 'chips' }, [['', 'همه'], ['*', 'مشترک']].concat(S.clients.map(c => [c.id, c.name])).map(([k, l]) =>
+    h('button', { class: 'chip' + (bankTab.c === k ? ' on' : ''), onclick: () => { bankTab.c = k; viewBank(); } }, l)));
+  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => bankSave(bankTab.t, '', bankTab.c === '*' ? '' : bankTab.c) }, '+ ' + BANK_LABEL[bankTab.t] + ' تازه'), chips);
+  const items = S.bank.filter(x => x.kind === bankTab.t && (!bankTab.c || (bankTab.c === '*' ? !x.clientId : x.clientId === bankTab.c)))
+    .sort((a, b) => (b.uses - a.uses) || (b.created - a.created));
+  app.append(items.length ? h('div', { class: 'card list' }, items.map(x => bankRow(x, () => bankSave(x.kind, '', '', x)))) : h('div', { class: 'empty' }, 'چیزی اینجا نیست.'));
+}
 /* ================= عکس‌ها: روی همین دستگاه (IndexedDB)، کوچک‌شده ================= */
 const imgUrls = new Map();
 async function imgUrl(id) {
