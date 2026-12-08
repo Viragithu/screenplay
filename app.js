@@ -759,6 +759,7 @@ function viewClient(id) {
     chips.append(h('button', { class: 'chip' + (f === k ? ' on' : ''), onclick: () => { filt[id] = k; viewClient(id); } }, label + ' ' + C.fa(n)));
   }
   if (c) { const q = quotaCard(c); if (q) app.append(q); }
+  if (c && mine.some(C.hasStats)) app.append(h('button', { class: 'btn sec', style: { marginBottom: '10px' }, onclick: () => insightsSheet(c) }, '📊 آمار و بهترین‌ها'));
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => newScriptSheet(c ? c.id : '') }, '+ سناریوی تازه'));
   if (mine.length) app.append(chips);
   const shown = f === 'all' ? mine : mine.filter(s => s.status === f);
@@ -1040,6 +1041,7 @@ function buildInfo(app) {
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
     field('موعد تحویل / انتشار', datePicker(s.due, v => { s.due = v; touch(); })),
     ...(s.mode === 'film' ? [field('ایده', logline)] : []), field('یادداشت‌های ضبط', notes));
+  app.append(statsBox(s));
   app.append(checklistBox(s));
   if (s.mode === 'beats') {
     const voiceW = s.beats.reduce((a, b) => a + C.words(b.text), 0);
@@ -1651,6 +1653,48 @@ const IDB = (() => {
   };
 })();
 
+/* ================= آمار بعد از انتشار ================= */
+function statsBox(s) {
+  const card = h('div', { class: 'card', style: { padding: '12px 14px' } });
+  const er = h('div', { class: 'mut sm', style: { marginTop: '6px' } });
+  const upd = () => { const e = C.engagement(s.stats); er.textContent = s.stats.views ? 'نرخ تعامل: ' + C.pct(e) + (s.stats.at ? '، ثبت ' + C.relTime(s.stats.at) : '') : 'دو سه روز بعد از انتشار، عددها رو از اینستاگرام بنویس.'; };
+  const grid = h('div', { class: 'qgrid' }, C.STATS.map(f => {
+    const inp = h('input', { type: 'text', inputmode: 'numeric', placeholder: '—', value: s.stats[f.k] ? C.fa(s.stats[f.k]) : '' });
+    inp.addEventListener('input', () => { const raw = Object.assign({}, s.stats, { [f.k]: inp.value }); const old = s.stats.at; s.stats = C.cleanStats(raw); if (old && s.stats.at) s.stats.at = Date.now(); touch(); upd(); });
+    return h('label', null, h('span', null, f.label), inp);
+  }));
+  card.append(h('b', null, '📊 آمار بعد از انتشار'), h('div', { style: { height: '8px' } }), grid, er);
+  upd();
+  return card;
+}
+function insightsSheet(c) {
+  const list = S.scripts.filter(x => x.clientId === c.id && C.hasStats(x));
+  sheet('📊 آمار ' + c.name, (b, close) => {
+    const sum = k => list.reduce((a, x) => a + (x.stats[k] || 0), 0);
+    const avg = Math.round(sum('views') / list.length);
+    b.append(h('div', { class: 'rstats' },
+      h('div', null, h('b', null, C.fa(list.length)), h('span', null, 'محتوای آماردار')),
+      h('div', null, h('b', null, C.fmtNum(avg)), h('span', null, 'میانگین بازدید')),
+      h('div', null, h('b', null, C.pct(list.reduce((a, x) => a + C.engagement(x.stats), 0) / list.length)), h('span', null, 'میانگین تعامل'))));
+    // هر نوع محتوا چقدر بازدید می‌گیرد
+    const kinds = C.KINDS.map(k => { const l = list.filter(x => x.kind === k); return l.length ? { k, n: l.length, avg: l.reduce((a, x) => a + x.stats.views, 0) / l.length } : null; }).filter(Boolean).sort((a, b2) => b2.avg - a.avg);
+    if (kinds.length > 1) b.append(h('h2', null, 'میانگین بازدید هر نوع'), h('div', { class: 'card', style: { padding: '8px 14px' } },
+      kinds.map(x => h('div', { class: 'kv' }, h('span', null, x.k + ' (' + C.fa(x.n) + ')'), h('b', null, C.fmtNum(Math.round(x.avg)))))));
+    const top = (label, key, fmt) => {
+      const sorted = list.slice().sort((a, b2) => key(b2) - key(a)).slice(0, 5);
+      b.append(h('h2', null, label), h('div', { class: 'card list' }, sorted.map((x, i) => {
+        const hook = x.mode === 'beats' ? (x.beats.find(bb => bb.role === 'hook') || {}).text || '' : '';
+        return h('div', { class: 'it', onclick: () => { close(); go('#/s/' + x.id); } },
+          h('span', { class: 'cnum' }, C.fa(i + 1)),
+          h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, fmt(x) + '، ' + x.kind),
+            hook.trim() ? h('div', { class: 'sub', style: { display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'قلاب: ' + hook.trim().split('\n')[0]) : null));
+      })));
+    };
+    top('پربازدیدترین‌ها', x => x.stats.views, x => C.fmtNum(x.stats.views) + ' بازدید');
+    top('بیشترین تعامل', x => C.engagement(x.stats), x => C.pct(C.engagement(x.stats)) + ' تعامل');
+    b.append(h('div', { class: 'mut sm', style: { textAlign: 'center' } }, 'قلاب‌های پربازدید رو با «⭐ ذخیره در بانک» نگه دار.'));
+  });
+}
 /* ================= بانک قلاب و دعوت به اقدام ================= */
 const BANK_LABEL = { hook: 'قلاب', cta: 'دعوت به اقدام' };
 const bankFor = (kind, cid) => S.bank.filter(x => x.kind === kind && (!x.clientId || x.clientId === cid));

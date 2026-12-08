@@ -38,7 +38,7 @@
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
-      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], imgs: [], created: now, updated: now,
+      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], imgs: [], stats: {}, created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
   const beatHas = b => !!b.text.trim();
@@ -94,6 +94,7 @@
     o.blocks = cleanBlocks(o.blocks);
     o.beats = cleanBeats(src.beats);
     o.imgs = cleanImgs(src.imgs);
+    o.stats = cleanStats(src.stats);
     delete o.template;
     // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه سه‌بخشی می‌شوند
     if (src.mode !== 'film' && src.mode !== 'beats') o.mode = o.blocks.some(b => b.x.trim()) ? 'film' : 'beats';
@@ -151,6 +152,24 @@
     o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done; o.imgs = cleanImgs(o.imgs);
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
+  }
+  /* ---------- آمار بعد از انتشار ---------- */
+  const STATS = [{ k: 'views', label: 'بازدید' }, { k: 'likes', label: 'لایک' }, { k: 'comments', label: 'کامنت' }, { k: 'saves', label: 'سیو' }, { k: 'shares', label: 'اشتراک' }, { k: 'follows', label: 'فالوور تازه' }];
+  function cleanStats(x) {
+    const o = {}; x = x && typeof x === 'object' ? x : {};
+    for (const f of STATS) { const n = Math.floor(+toEnDigits(String(x[f.k] == null ? '' : x[f.k]).replace(/[,،٬\s]/g, ''))); if (n > 0) o[f.k] = n; }
+    if (Object.keys(o).length) o.at = +x.at || Date.now();
+    return o;
+  }
+  const hasStats = sc => !!(sc.stats && sc.stats.views);
+  /* درصد تعامل: (لایک + کامنت + سیو + اشتراک) ÷ بازدید */
+  const engagement = st => st && st.views ? ((st.likes || 0) + (st.comments || 0) + (st.saves || 0) + (st.shares || 0)) / st.views * 100 : 0;
+  const pct = n => fa((+n || 0).toFixed(1)).replace('.', '٫') + '٪';
+  function fmtNum(n) {
+    n = +n || 0;
+    if (n >= 1e6) return fa((n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace(/\.0$/, '')).replace('.', '٫') + ' میلیون';
+    if (n >= 1e4) return fa((n / 1e3).toFixed(n < 1e5 ? 1 : 0).replace(/\.0$/, '')).replace('.', '٫') + ' هزار';
+    return fa(n);
   }
   /* ---------- بانک قلاب و دعوت به اقدام ---------- */
   function newBank(kind, text, clientId) { const now = Date.now(); return { id: uid(), kind: kind === 'cta' ? 'cta' : 'hook', text: text || '', clientId: clientId || '', uses: 0, created: now, updated: now }; }
@@ -604,6 +623,14 @@
     const L = ['گزارش ' + MONTHS[jm - 1] + ' ' + fa(jy) + ' — ' + c.name, ''];
     L.push('محتوای برنامه‌ریزی‌شده: ' + fa(list.length));
     for (const x of STATUS) { const n = count(x.k); if (n) L.push(x.label + ': ' + fa(n)); }
+    const withSt = list.filter(hasStats);
+    if (withSt.length) {
+      const sum = k => withSt.reduce((a, x) => a + (x.stats[k] || 0), 0);
+      L.push('', 'آمار ' + fa(withSt.length) + ' محتوای منتشرشده:');
+      for (const f of STATS) if (sum(f.k)) L.push(f.label + ': ' + fmtNum(sum(f.k)));
+      const best = withSt.slice().sort((a, b) => b.stats.views - a.stats.views)[0];
+      L.push('پربازدیدترین: ' + best.title + ' (' + fmtNum(best.stats.views) + ' بازدید)');
+    }
     const qs = c.quota ? quotaStatus(st, c, jy + '-' + pad(jm)) : [];
     if (qs.length) { L.push('', 'قرارداد ماهانه:'); qs.forEach(q => L.push(q.kind + ': ' + fa(q.done) + ' از ' + fa(q.target) + ' انجام شده' + (q.done >= q.target ? ' ✓' : ''))); }
     if (list.length) {
@@ -720,7 +747,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
