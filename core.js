@@ -304,7 +304,7 @@
     const src = n && typeof n === 'object' ? n : {};
     const o = Object.assign(newBank(src.kind), src);
     o.kind = o.kind === 'cta' ? 'cta' : 'hook'; o.id = String(o.id || uid()); o.text = String(o.text == null ? '' : o.text).trim();
-    o.clientId = String(o.clientId || ''); o.uses = Math.max(0, +o.uses || 0);
+    o.clientId = String(o.clientId || ''); o.tag = String(o.tag || '').trim(); o.uses = Math.max(0, +o.uses || 0);
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
@@ -315,7 +315,45 @@
     ['cta', 'برای مشاوره‌ی رایگان به دایرکت پیام بده.'], ['cta', 'این ویدیو رو برای کسی که لازمش داره بفرست.'],
     ['cta', 'سیوش کن که بعداً یادت بمونه.'], ['cta', 'نظرت چیه؟ توی کامنت بنویس.'], ['cta', 'برای نوبت، لینک توی بیو.'],
   ];
-  const seedBank = () => BANK_SEED.map(([k, t], i) => Object.assign(newBank(k, t, ''), { created: Date.now() - i }));
+  /* نمونه‌های آماده‌ی برچسب‌دار، از تکنیک‌های محتوا */
+  const BANK_LIB = [
+    ['hook', 'تو هم هزینه کردی، محتوا ساختی، ولی هنوز فروشی اتفاق نیفتاده؟', 'آینه‌ای'],
+    ['hook', 'هیچ‌وقت حس کردی همه دارن رشد می‌کنن… جز تو؟', 'آینه‌ای'],
+    ['hook', 'اگه صبح‌ها جلوی آینه به [مشکل] نگاه می‌کنی و کلافه می‌شی، این ویدیو مال توئه.', 'آینه‌ای'],
+    ['hook', 'تو هم فکر می‌کردی [باور غلط]؟ منم همین‌طور، تا اینکه…', 'آینه‌ای'],
+    ['hook', 'ممکنه تا آخر همین هفته [ضرر ملموس] رو از دست بدی.', 'غفلت از احتمال'],
+    ['hook', 'یه اشتباه کوچیک که می‌تونه [نتیجه‌ی بد] رو برات رقم بزنه.', 'غفلت از احتمال'],
+    ['hook', 'هفته‌ی پیش یه خانم اومد پیشمون و گفت: «[جمله‌ی مشتری]»', 'تسهیل اجتماعی'],
+    ['hook', 'این [محصول] رو این ماه بیشتر از هر چیزی خریدن؛ دلیلش جالبه.', 'تسهیل اجتماعی'],
+    ['hook', 'اول رفت سراغ نسخه‌ی ارزون‌تر… بعد برگشت.', 'طعمه'],
+    ['hook', 'سه تا گزینه داری؛ یکیش فقط برای اینه که اون یکی رو انتخاب کنی.', 'طعمه'],
+    ['hook', 'ما فقط [عدد] خدمت داریم. عمداً.', 'برندسازی معکوس'],
+    ['hook', 'اینجا [چیز رایج] پیدا نمی‌کنی، و این بهترین خبر برای توئه.', 'برندسازی معکوس'],
+    ['hook', 'الان باید یه جمله‌ی خفن بگم که نگهت دارم… خب، گفتم.', 'آگاه به الگوریتم'],
+    ['hook', 'سلام، من الگوریتمم. اگه این ویدیو رو تا آخر ببینی، یه چیزی بهت می‌گم.', 'آگاه به الگوریتم'],
+    ['hook', 'این یه ویدیوی معمولی درباره‌ی [موضوع] نیست… یا شاید هست؟', 'انحراف خلاقانه'],
+    ['hook', 'شنا بلدی؟ با دست‌های بسته چی؟', 'سؤال استعاری'],
+    ['hook', 'اگه همین امروز [کار ساده] رو انجام بدی، فردا [نتیجه‌ی کوچیک] رو می‌بینی.', 'تأخیر لذت'],
+    ['hook', 'ظاهرش آروم بود، ولی توی دلش…', 'داستانی'],
+    ['cta', 'بعداً نگی ای کاش اون یکی رو گرفته بودم؛ همین الان به دایرکت پیام بده.', 'طعمه'],
+    ['cta', 'همین امروز امتحانش کن؛ فردا نتیجه‌ش رو بهم بگو.', 'تأخیر لذت'],
+    ['cta', 'هر کامنتت یعنی این پست به کسایی می‌رسه که دقیقاً مثل تو دنبال همچین چیزی‌ان.', 'آگاه به الگوریتم'],
+    ['cta', 'اینجا باید بگم لایک و فالو کنین، ولی خب شما خودتون استاد الگوریتمید 😏', 'آگاه به الگوریتم'],
+    ['cta', 'این محتوا برای همه نیست. اگه مال تو بود، می‌دونی چی کار کنی.', 'دعوت معکوس'],
+    ['cta', 'احتمالاً بعد از این دیگه منو نبینی… مگه اینکه بخوای.', 'دعوت معکوس'],
+    ['cta', 'اگه خودت رو توی این ویدیو دیدی، برای یه مشاوره‌ی کوتاه پیام بده.', 'آینه‌ای'],
+    ['cta', 'برای کسی که همیشه می‌گه «[جمله‌ی آشنا]» بفرستش.', 'آینه‌ای'],
+    ['cta', 'ظرفیت این ماه [عدد] نفره؛ برای رزرو، لینک توی بیو.', 'فوریت'],
+  ];
+  const seedBank = () => BANK_SEED.map(x => [x[0], x[1], '']).concat(BANK_LIB).map(([k, t, tag], i) => Object.assign(newBank(k, t, ''), { tag: tag || '', created: Date.now() - i }));
+  /* دعوت به اقدامِ فقط «لایک/کامنت/فالو/سیو» بدون دلیل */
+  function clicheCta(t) {
+    const x = String(t || '').trim(); if (!x || x.length > 90) return false;
+    const rest = x.replace(/لایک|کامنت|فالو|سیو|شیر|ذخیره|اشتراک|بذارید|بزنید|کنید|کنین|کن|بزن|یادتون|نره|فراموش|نکنید|و|،|!|\.|\s|👇|❤️|🙏/g, '');
+    return /لایک|فالو|کامنت/.test(x) && rest.length < 6 && !/چون|تا |که /.test(x);
+  }
+  /* نمونه‌هایی از کتابخانه که هنوز در بانک نیستند */
+  const missingLib = bank => BANK_LIB.filter(([k, t]) => !bank.some(x => x.text === t));
   /* ---------- یادداشت شخصی: کارهای روزمره‌ی خودم و یادداشت‌های خودم (جدا از مشتری‌ها) ---------- */
   function newTodo(text, due) { const now = Date.now(); return { id: uid(), text: text || '', due: due || '', done: false, doneAt: 0, created: now, updated: now }; }
   function cleanTodo(n) {
@@ -887,7 +925,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

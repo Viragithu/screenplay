@@ -1291,6 +1291,9 @@ function beatCard(b, i, updTotal) {
   ta.addEventListener('input', () => { b.text = ta.value; updEst(); updTotal(); saveSoon(); });
   updEst();
   const kind = b.role === 'hook' ? 'hook' : b.role === 'cta' ? 'cta' : '';
+  const warn = h('div', { class: 'ctawarn' });
+  const updWarn = () => { warn.textContent = kind === 'cta' && C.clicheCta(ta.value) ? '🤖 مخاطب امروز «لایک کن، فالو کن» رو کلیشه می‌بینه؛ بگو چرا تعامل کنه.' : ''; };
+  ta.addEventListener('input', updWarn); updWarn();
   const tools = kind ? h('div', { class: 'chips', style: { marginTop: '6px', paddingBottom: '0' } },
     h('button', { class: 'chip', onclick: () => bankPicker(kind, cur.clientId, t => {
       setTa(ta, ta.value.trim() ? ta.value.trimEnd() + '\n' + t : t, 0, 0); ta.focus();
@@ -1299,7 +1302,7 @@ function beatCard(b, i, updTotal) {
   return h('div', { class: 'beat' },
     h('div', { class: 'bh' }, h('span', { class: 'bn' }, C.fa(i + 1)), h('b', null, b.name)),
     b.hint ? h('div', { class: 'bhint' }, b.hint) : null,
-    ta, est, tools, shotList(b));
+    ta, est, warn, tools, shotList(b));
 }
 /* سناریوی بازیگری (صحنه و دیالوگ) ↔ سه‌بخشی؛ متن هیچ‌کدام پاک نمی‌شود */
 function toggleFilm() {
@@ -2103,7 +2106,7 @@ function bankRow(x, onPick) {
   const c = x.clientId ? getClient(x.clientId) : null;
   return h('div', { class: 'it', onclick: onPick },
     h('div', { class: 'm' }, h('div', { class: 'btx' }, x.text),
-      h('div', { class: 'sub' }, c ? [h('span', { class: 'dot', style: { background: c.color } }), c.name] : 'همه‌ی مشتری‌ها',
+      h('div', { class: 'sub' }, x.tag ? h('span', { class: 'pill tagp' }, x.tag) : null, c ? [h('span', { class: 'dot', style: { background: c.color } }), c.name] : 'همه‌ی مشتری‌ها',
         x.uses ? h('span', null, '، ' + C.fa(x.uses) + ' بار استفاده') : null)));
 }
 function bankPicker(kind, cid, onPick) {
@@ -2113,7 +2116,7 @@ function bankPicker(kind, cid, onPick) {
     const draw = () => {
       list.innerHTML = '';
       const t = q.value.trim();
-      const items = bankFor(kind, cid).filter(x => !t || x.text.includes(t))
+      const items = bankFor(kind, cid).filter(x => !t || x.text.includes(t) || x.tag.includes(t))
         .sort((a, b2) => (!!b2.clientId - !!a.clientId) || (b2.uses - a.uses) || (b2.created - a.created));
       if (!items.length) { list.append(h('div', { class: 'empty' }, t ? 'چیزی پیدا نشد.' : 'بانک خالیه. با «⭐ ذخیره در بانک» پرش کن.')); return; }
       list.append(h('div', { class: 'card list' }, items.map(x => bankRow(x, () => { x.uses++; save(); close(); onPick(x.text); toast('از بانک اومد؛ [ ] ها رو عوض کن'); }))));
@@ -2136,12 +2139,15 @@ function bankSave(kind, text, cid, item) {
       S.clients.forEach(c => whoRow.append(h('button', { class: 'chip' + (who === c.id ? ' on' : ''), onclick: () => { who = c.id; drawW(); } }, h('span', { class: 'dot', style: { background: c.color, marginLeft: '6px' } }), c.name)));
     };
     drawK(); drawW();
+    const tagIn = h('input', { placeholder: 'مثلاً: آینه‌ای، طعمه، فوریت (اختیاری)', value: item ? item.tag : '', list: 'bankTags' });
+    const tagList = h('datalist', { id: 'bankTags' }, [...new Set(S.bank.map(x => x.tag).filter(Boolean))].map(t => h('option', { value: t })));
     b.append(kinds, ta, h('div', { class: 'count', style: { textAlign: 'right' } }, 'جاهای قابل تغییر رو داخل [ ] بنویس، مثل [محصول].'),
-      field('برای', whoRow),
+      field('برای', whoRow), field('برچسب (تکنیک)', tagIn), tagList,
       h('button', { class: 'btn', onclick: () => {
         const t = ta.value.trim(); if (!t) { ta.focus(); return; }
-        if (item) Object.assign(item, { kind: k, text: t, clientId: who, updated: Date.now() });
-        else S.bank.push(C.newBank(k, t, who));
+        const tag = tagIn.value.trim();
+        if (item) Object.assign(item, { kind: k, text: t, clientId: who, tag, updated: Date.now() });
+        else S.bank.push(Object.assign(C.newBank(k, t, who), { tag }));
         save(); close(); if (location.hash === '#/bank') route(); toast(item ? 'ذخیره شد' : 'به بانک اضافه شد ⭐');
       } }, 'ذخیره'));
     if (item) b.append(h('div', { style: { height: '8px' } }), h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
@@ -2150,17 +2156,30 @@ function bankSave(kind, text, cid, item) {
     } }, 'حذف'));
   });
 }
-const bankTab = { t: 'hook', c: '' };
+const bankTab = { t: 'hook', c: '', g: '' };
 function viewBank() {
   const app = $('#app'); app.innerHTML = '';
   app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'), h('h1', null, '📚 بانک قلاب و CTA')));
   const tabB = (k, l) => h('button', { class: bankTab.t === k ? 'on' : '', onclick: () => { bankTab.t = k; viewBank(); } }, l + ' ' + C.fa(S.bank.filter(x => x.kind === k).length));
   app.append(h('div', { class: 'seg' }, tabB('hook', 'قلاب‌ها'), tabB('cta', 'دعوت به اقدام')));
-  app.append(h('div', { class: 'bhint', style: { margin: '0 4px 10px' } }, 'جمله‌هایی که خوب جواب دادن رو اینجا جمع کن. موقع نوشتن سناریو، زیر «قلاب» و «دعوت به اقدام» دکمه‌ی «📚 از بانک» داری.'));
+  app.append(h('div', { class: 'card bhow' }, h('b', null, 'بانک رو چطور پر کنم؟'),
+    h('ol', null, h('li', null, 'با دکمه‌ی «+» پایین، جمله‌ی تازه بنویس. جاهای قابل تغییر رو داخل [ ] بذار، مثل [محصول].'),
+      h('li', null, 'موقع نوشتن سناریو، زیر «قلاب» و «دعوت به اقدام» بزن «⭐ ذخیره در بانک».'),
+      h('li', null, 'برای استفاده، توی سناریو بزن «📚 از بانک».'))));
+  const miss = C.missingLib(S.bank);
+  if (miss.length) app.append(h('button', { class: 'btn sec', style: { marginBottom: '10px' }, onclick: () => {
+    const added = miss.map(([k, t, tag], i) => Object.assign(C.newBank(k, t, ''), { tag, created: Date.now() - i }));
+    S.bank.push(...added); save(); viewBank();
+    toast(C.fa(added.length) + ' نمونه‌ی آماده اضافه شد', () => { S.bank = S.bank.filter(x => !added.includes(x)); save(); viewBank(); });
+  } }, '📥 افزودن ' + C.fa(miss.length) + ' نمونه‌ی آماده (آینه‌ای، طعمه، الگوریتم و…)'));
   const chips = h('div', { class: 'chips' }, [['', 'همه'], ['*', 'مشترک']].concat(S.clients.map(c => [c.id, c.name])).map(([k, l]) =>
     h('button', { class: 'chip' + (bankTab.c === k ? ' on' : ''), onclick: () => { bankTab.c = k; viewBank(); } }, l)));
   app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => bankSave(bankTab.t, '', bankTab.c === '*' ? '' : bankTab.c) }, '+ ' + BANK_LABEL[bankTab.t] + ' تازه'), chips);
-  const items = S.bank.filter(x => x.kind === bankTab.t && (!bankTab.c || (bankTab.c === '*' ? !x.clientId : x.clientId === bankTab.c)))
+  const tags = [...new Set(S.bank.filter(x => x.kind === bankTab.t).map(x => x.tag).filter(Boolean))];
+  if (bankTab.g && !tags.includes(bankTab.g)) bankTab.g = '';
+  if (tags.length) app.append(h('div', { class: 'chips' }, [['', 'همه‌ی تکنیک‌ها']].concat(tags.map(t => [t, '#' + t])).map(([k, l]) =>
+    h('button', { class: 'chip' + (bankTab.g === k ? ' on' : ''), onclick: () => { bankTab.g = k; viewBank(); } }, l))));
+  const items = S.bank.filter(x => x.kind === bankTab.t && (!bankTab.g || x.tag === bankTab.g) && (!bankTab.c || (bankTab.c === '*' ? !x.clientId : x.clientId === bankTab.c)))
     .sort((a, b) => (b.uses - a.uses) || (b.created - a.created));
   app.append(items.length ? h('div', { class: 'card list' }, items.map(x => bankRow(x, () => bankSave(x.kind, '', '', x)))) : h('div', { class: 'empty' }, 'چیزی اینجا نیست.'));
 }
