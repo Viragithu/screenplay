@@ -187,6 +187,7 @@ function route() {
   if (location.hash === '#/me') return viewMe();
   if (location.hash === '#/bank') return viewBank();
   if (location.hash === '#/ideas') return viewIdeas();
+  if (location.hash.startsWith('#/learn')) return viewLearn(location.hash.slice(8));
   if (m && m[1] === 'c' && (getClient(m[2]) || m[2] === 'none')) return viewClient(m[2]);
   if (m && m[1] === 's' && getScript(m[2])) return viewEditor(getScript(m[2]));
   if (m && m[1] === 'p' && getPerson(m[2])) return viewPerson(getPerson(m[2]));
@@ -254,13 +255,42 @@ function viewHome() {
   body.append(weekPlan());
   draw();
 }
+/* ---------- آموزش‌ها: تکنیک‌های محتوا ---------- */
+function viewLearn(id) {
+  const L = window.LEARN || [], a = L.find(x => x.id === id);
+  const app = $('#app'); app.innerHTML = '';
+  app.append(h('div', { class: 'bar' }, ib('back', () => back(a ? '#/learn' : '#/'), 'برگشت'), h('h1', null, a ? a.icon + ' ' + a.title : '📖 آموزش‌ها')));
+  if (!a) {
+    app.append(h('div', { class: 'card list' }, L.map(x => h('div', { class: 'it', onclick: () => go('#/learn/' + x.id) },
+      h('span', { class: 'licon' }, x.icon), h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, x.sum)), h('span', { class: 'chev' }, '‹')))));
+    return;
+  }
+  const art = h('div', { class: 'card learn' });
+  let ul = null;
+  for (const raw of a.body.trim().split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    if (l.startsWith('- ')) { if (!ul) { ul = h('ul'); art.append(ul); } ul.append(h('li', null, l.slice(2))); continue; }
+    ul = null;
+    if (l.startsWith('## ')) art.append(h('h3', null, l.slice(3)));
+    else if (l.startsWith('> ')) art.append(h('blockquote', null, l.slice(2)));
+    else art.append(h('p', null, l));
+  }
+  app.append(art);
+  const links = [];
+  if (a.tag && S.bank.some(x => x.tag === a.tag)) links.push(h('button', { class: 'btn sec', onclick: () => { bankTab.g = a.tag; bankTab.c = ''; bankTab.t = S.bank.some(x => x.tag === a.tag && x.kind === 'hook') ? 'hook' : 'cta'; go('#/bank'); } }, '📚 نمونه‌های «' + a.tag + '» در بانک'));
+  if (a.tpl) links.push(h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '4px 0 12px' } }, 'موقع ساختن سناریو، قالب «' + a.tpl + '» رو انتخاب کن.'));
+  if (links.length) app.append(...links);
+  const i = L.indexOf(a), nx = L[(i + 1) % L.length];
+  app.append(h('button', { class: 'add', style: { marginTop: '8px' }, onclick: () => go('#/learn/' + nx.id) }, 'بعدی: ' + nx.icon + ' ' + nx.title + ' ‹'));
+}
 /* میان‌بُرهای صفحه‌ی اول */
 function quickRow() {
   const q = (ic, label, sub, fn) => h('button', { class: 'qbtn', onclick: fn }, h('i', null, ic), h('b', null, label), sub ? h('span', null, sub) : null);
   const nh = S.bank.filter(x => x.kind === 'hook').length, nc = S.bank.length - nh;
   return h('div', { class: 'qrow' },
-    q('📚', 'بانک قلاب و CTA', C.fa(nh) + ' قلاب · ' + C.fa(nc) + ' دعوت', () => go('#/bank')),
-    q('💡', 'همه‌ی ایده‌ها', C.fa(S.ideas.length) + ' ایده', () => go('#/ideas')));
+    q('📚', 'بانک قلاب', C.fa(nh) + ' قلاب · ' + C.fa(nc) + ' CTA', () => go('#/bank')),
+    q('💡', 'همه‌ی ایده‌ها', C.fa(S.ideas.length) + ' ایده', () => go('#/ideas')),
+    q('📖', 'آموزش‌ها', C.fa((window.LEARN || []).length) + ' تکنیک', () => go('#/learn')));
 }
 
 /* ================= یادداشت شخصی: کارهای روزمره و یادداشت‌های خودم ================= */
