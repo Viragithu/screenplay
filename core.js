@@ -236,6 +236,28 @@
     o.imgs = cleanImgs(src.imgs); o.created = +src.created || Date.now(); o.updated = +src.updated || o.created;
     return o;
   }
+  /* فهرست افراد از متن: هر نفر یک بند (با خط خالی جدا)؛ خط اول نام، بقیه «برچسب: مقدار» */
+  const PERSON_KEYS = [['role', /^(تخصص|سمت|رشته)/], ['uni', /^(دانشگاه|تحصیلات|مدرک)/], ['years', /^(سابقه)/], ['courses', /^(دوره|گواهی)/], ['services', /^(خدمات|کارها)/], ['info', /^(اطلاعات|توضیح)/]];
+  function parsePeople(text) {
+    const out = [];
+    for (const block of String(text || '').split(/\n\s*\n/)) {
+      const L = block.split('\n').map(x => x.trim()).filter(Boolean);
+      if (!L.length) continue;
+      const name = L[0].replace(/^[0-9۰-۹]+\s*[.)\-]\s*/, '').replace(/^نام\s*[:：]\s*/, '').trim();
+      if (!name || name.length > 60) continue;
+      const p = { name }; for (const f of PERSON) p[f.k] = '';
+      let last = 'info';
+      for (const line of L.slice(1)) {
+        const m = /^([^:：]{1,30})[:：]\s*(.*)$/.exec(line);
+        const key = m && (PERSON_KEYS.find(([, re]) => re.test(m[1].trim())) || [])[0];
+        if (key) { last = key; p[key] = (p[key] ? p[key] + '\n' : '') + m[2].trim(); }
+        else if (m) { last = 'info'; p.info = (p.info ? p.info + '\n' : '') + m[1].trim() + ': ' + m[2].trim(); }
+        else p[last] = (p[last] ? p[last] + '\n' : '') + line;
+      }
+      out.push(p);
+    }
+    return out;
+  }
   const hasBrand = c => !!c && BRAND.some(f => (c.brand[f.k] || '').trim());
   /* ---------- سهمیه‌ی ماهانه: محتوای هر ماه بر اساس موعد (بی‌موعدها: ماه ساخته شدن) ---------- */
   const monthOf = (sc, now) => (sc.due || todayJ(sc.created)).slice(0, 7);
@@ -925,7 +947,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

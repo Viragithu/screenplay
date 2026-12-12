@@ -959,7 +959,9 @@ function viewClient(id) {
 }
 /* ---------- افراد هر مشتری (مثلاً پزشک‌های کلینیک) ---------- */
 function buildPeople(app, c) {
-  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => personSheet(c, null) }, '+ شخص تازه (مثلاً یک پزشک)'));
+  app.append(h('div', { class: 'btns', style: { marginBottom: '12px' } },
+    h('button', { class: 'btn', onclick: () => personSheet(c, null) }, '+ شخص تازه'),
+    h('button', { class: 'btn sec', onclick: () => peoplePaste(c) }, '📥 چسباندن فهرست')));
   const ps = peopleOf(c.id);
   if (!ps.length) { app.append(h('div', { class: 'empty' }, 'هنوز کسی برای ' + c.name + ' تعریف نکردی.', h('br'), 'مثلاً پزشک‌های کلینیک: تخصص، دانشگاه، سابقه، دوره‌ها… بعد سناریو و یادداشت هر نفر جدا جمع می‌شه.')); return; }
   app.append(h('div', { class: 'card list' }, ps.map(p => {
@@ -971,6 +973,39 @@ function buildPeople(app, c) {
         h('span', null, (p.role.trim() ? '· ' : '') + C.fa(ns) + ' سناریو · ' + C.fa(nn) + ' یادداشت'), filled < C.PERSON.length ? h('span', { class: 'pill' }, 'پرونده ' + C.fa(filled) + '/' + C.fa(C.PERSON.length)) : null)),
       h('span', { class: 'chev' }, '‹'));
   })));
+}
+/* چند نفر با هم از یک متن؛ اگر هم‌نام موجود باشد، فقط خانه‌های خالی‌اش پر می‌شود */
+function peoplePaste(c) {
+  sheet('📥 چسباندن فهرست افراد', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 8, placeholder: 'هر نفر یک بند، با یک خط خالی جدا:\n\nدکتر مهسا صالحی\nتخصص: عمومی، اطفال\nدانشگاه: علوم پزشکی اصفهان\nسابقه: ۴ سال\nروزهای حضور: شنبه تا پنجشنبه' }));
+    const info = h('div', { class: 'mut sm', style: { margin: '6px 2px 10px' } });
+    const btn = h('button', { class: 'btn', disabled: true }, 'افزودن');
+    let found = [];
+    const norm = x => x.replace(/\s+/g, ' ').trim();
+    const upd = () => {
+      found = C.parsePeople(ta.value);
+      const ex = found.filter(p => peopleOf(c.id).some(x => norm(x.name) === norm(p.name)));
+      info.textContent = found.length ? C.fa(found.length) + ' نفر: ' + found.map(p => p.name).join('، ') + (ex.length ? '. ' + C.fa(ex.length) + ' نفر از قبل هست؛ فقط جاهای خالی‌شون پر می‌شه.' : '') : (ta.value.trim() ? 'کسی پیدا نشد.' : '');
+      btn.disabled = !found.length;
+    };
+    ta.addEventListener('input', upd);
+    btn.addEventListener('click', () => {
+      const added = [], changed = [];
+      for (const f of found) {
+        let p = peopleOf(c.id).find(x => norm(x.name) === norm(f.name));
+        if (!p) { p = C.newPerson(c.id, f.name); C.PERSON.forEach(x => { p[x.k] = f[x.k]; }); S.people.push(p); added.push(p); continue; }
+        const before = Object.assign({}, p); let ch = false;
+        C.PERSON.forEach(x => { if (!p[x.k].trim() && f[x.k].trim()) { p[x.k] = f[x.k]; ch = true; } });
+        if (ch) { p.updated = Date.now(); changed.push([p, before]); }
+      }
+      save(); close(); route();
+      toast(C.fa(added.length) + ' نفر اضافه شد' + (changed.length ? '، ' + C.fa(changed.length) + ' نفر کامل‌تر شد' : ''), () => {
+        S.people = S.people.filter(p => !added.includes(p)); changed.forEach(([p, b0]) => Object.assign(p, b0)); save(); route();
+      });
+    });
+    b.append(ta, info, btn);
+    setTimeout(() => ta.focus(), 250);
+  });
 }
 function viewPerson(p) {
   const c = getClient(p.clientId);
