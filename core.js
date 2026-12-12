@@ -111,7 +111,8 @@
     const o = Object.assign(newScript(), src);
     for (const k of ['clientId', 'personId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'coverStyle', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
     o.checklist = (Array.isArray(src.checklist) ? src.checklist : []).filter(x => x && typeof x === 'object' && String(x.text || '').trim())
-      .map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done }));
+      .map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done, ...(typeof x.coverCheck === 'string' && { coverCheck: x.coverCheck }) }));
+    syncCoverChecks(o);
     if (!o.title.trim()) o.title = 'سناریوی بی‌نام';
     if (!STATUS.some(x => x.k === o.status)) o.status = 'idea';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
@@ -184,7 +185,7 @@
     ['ba', 'timeline', 'تایم‌لاین', 'سه یا چهار مرحله زیر هم با تاریخ', 'عکس هر مرحله با همان قاب و نور (شروع، وسط، پایان)'],
     ['ba', 'polaroid', 'پولاروید', 'دو عکس چاپی کج با چسب؛ حس واقعی', 'قبل و بعد نزدیک از ناحیه‌ی درمان'],
     ['ba', 'stack', 'نزدیک بالا و پایین', 'فقط ناحیه‌ی درمان، خیلی نزدیک؛ دندان، لب، بینی', 'کلوزآپ ناحیه‌ی درمان، قبل و بعد با همان فاصله'],
-    ['ba', 'hidden', 'بعدِ پنهان', '«بعد» تار با علامت سؤال؛ نتیجه آخر ویدیو. برای پست بوست‌شده هم مناسب‌تر است', 'قبل و بعد؛ «بعد» در کاور تار می‌شود'],
+    ['ba', 'hidden', 'بعدِ پنهان', '«بعد» تار با علامت سؤال؛ نتیجه آخر ویدیو', 'قبل و بعد؛ «بعد» در کاور تار می‌شود'],
     ['ba', 'pip', 'تصویر در تصویر', '«بعد» تمام‌صفحه و «قبل» در قاب کوچک گوشه', 'بعد با کیفیت بالا + قبل با همان قاب'],
     ['ba', 'loupe', 'ذره‌بین', 'دو دایره‌ی بزرگ‌نمایی؛ برای تغییرهای ریز پوست', 'ماکرو از یک نقطه‌ی پوست، قبل و بعد'],
     ['ba2', 'oldphoto', 'عکس قدیمی در دست', 'بیمار امروز، عکس چاپی قبل را کنار صورتش گرفته؛ باورپذیرترین', 'عکس «قبل» را چاپ کن؛ بیمار کنار صورتش بگیرد'],
@@ -197,16 +198,39 @@
     ['ba2', 'film', 'نوار فیلم', 'چهار فریم با شماره‌ی روز؛ روند تدریجی', 'عکس در ۴ زمان (مثلاً روز ۱، ۳۰، ۶۰، ۹۰) با همان قاب'],
   ].map(([g, id, name, tip, shot], i) => ({ g, id, name, tip, shot, i }));
   const coverStyle = id => COVER_STYLES.find(x => x.id === id) || null;
-  const isBA = st => !!st && (st.g === 'ba' || st.g === 'ba2');
-  const BA_CHECK = ['قبل و بعد: همان نور و همان دیوار پشت', 'قبل و بعد: همان فاصله و زاویه‌ی دوربین', 'قبل و بعد: همان حالت صورت و لباس', 'قبل و بعد: بدون آرایش و فیلتر', 'رضایت کتبی بیمار برای انتشار عکس'];
+  const isBA = st => st.g === 'ba' || st.g === 'ba2' || st.id === 'halfface';
+  const BA_CHECKS = [
+    ['lighting', 'قبل و بعد: همان نور و همان دیوار پشت'],
+    ['camera', 'قبل و بعد: همان فاصله و زاویه‌ی دوربین'],
+    ['pose', 'قبل و بعد: همان حالت صورت و لباس'],
+    ['filters', 'قبل و بعد: بدون آرایش و فیلتر'],
+    ['timeline', 'قبل و بعد: تاریخ عکس‌ها، فاصله‌ی زمانی یا تعداد جلسات ثبت شود'],
+  ];
   const FACE_IDS = ['docside', 'behind', 'emotion'];
-  // موردهای چک‌لیست ضبط برای سبک کاور انتخاب‌شده
-  function coverChecks(st) {
-    if (!st) return [];
-    const L = ['📸 عکس کاور (' + st.name + ')' + (st.shot ? ': ' + st.shot : '')];
-    if (st.g === 'face' || FACE_IDS.includes(st.id)) L.push('کاور: جای خالی برای متن بذار؛ متن روی چشم و دهان نیفته');
-    if (isBA(st)) L.push(...BA_CHECK);
-    return L;
+  function syncCoverChecks(s) {
+    const st = coverStyle(s.coverStyle);
+    const pending = s.checklist.slice();
+    const checks = [];
+    if (st) {
+      const photoLabel = isBA(st) ? '📸 عکس قبل و بعد' : '📸 عکس کاور';
+      const photo = ' (' + st.name + ')';
+      const legacyPhoto = '📸 عکس کاور' + photo + (st.shot ? ': ' + st.shot : '');
+      const shot = st.shot || 'در صورت نیاز به عکس، یک قاب ساده با فضای خالی برای تیتر بگیر';
+      checks.push(['photo:' + st.id, photoLabel + photo + ': ' + shot, legacyPhoto]);
+      if (st.g === 'face' || FACE_IDS.includes(st.id)) {
+        checks.push(['face', 'کاور: جای خالی برای متن بذار؛ متن روی چشم و دهان نیفته']);
+      }
+      if (isBA(st)) checks.push(...BA_CHECKS);
+      if (isBA(st) || st.id === 'talk') checks.push(['consent', 'رضایت کتبی بیمار برای انتشار عکس']);
+    }
+    // تیک موارد مشترک و مواردی که قبلاً با دکمه اضافه شده‌اند حفظ می‌شود.
+    const automatic = checks.map(([coverCheck, text, legacy]) => {
+      let index = pending.findIndex(x => x.coverCheck === coverCheck);
+      if (index < 0) index = pending.findIndex(x => !x.coverCheck && (x.text === text || x.text === legacy));
+      const item = index < 0 ? { id: uid(), done: false } : pending.splice(index, 1)[0];
+      return { ...item, text, coverCheck };
+    });
+    s.checklist = automatic.concat(pending.filter(x => !x.coverCheck));
   }
   /* ---------- پرونده‌ی برند هر مشتری ---------- */
   const BRAND = [
@@ -665,11 +689,16 @@
   }
 
   /* ---------- خروجی متنی ---------- */
+  function appendCover(L, s) {
+    const st = coverStyle(s.coverStyle);
+    const cover = s.cover.trim();
+    if (cover || st) L.push('', '— کاور —' + (st ? ' (' + st.name + ')' : ''));
+    if (cover) L.push(cover);
+  }
   function beatsText(s) {
     const L = [s.title];
     s.beats.forEach(b => { L.push('', '— ' + b.name + ' —', b.text.trim() || '…'); });
-    const cst = coverStyle(s.coverStyle);
-    if (s.cover.trim() || cst) L.push('', '— کاور —' + (cst ? ' (' + cst.name + ')' : ''), s.cover.trim() || '…');
+    appendCover(L, s);
     if (s.caption.trim()) L.push('', '— کپشن —', s.caption.trim());
     if (s.tags.trim()) L.push('', s.tags.trim());
     return L.join('\n') + '\n';
@@ -694,6 +723,7 @@
       else L.push(x);
       prev = b.t;
     }
+    appendCover(L, s);
     if (s.caption.trim()) L.push('', '', '— کپشن —', s.caption.trim());
     if (s.tags.trim()) L.push('', s.tags.trim());
     return L.join('\n') + '\n';
@@ -1027,7 +1057,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { COVER_TEXT, COVER_GROUPS, COVER_STYLES, coverStyle, isBA, coverChecks, clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { COVER_TEXT, COVER_GROUPS, COVER_STYLES, coverStyle, syncCoverChecks, clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

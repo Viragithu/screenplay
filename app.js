@@ -277,6 +277,7 @@ function viewLearn(id) {
   }
   app.append(art);
   const links = [];
+  if (a.source) links.push(h('p', { class: 'sm' }, h('a', { href: a.source[1], target: '_blank', rel: 'noopener noreferrer' }, a.source[0])));
   if (a.tag && S.bank.some(x => x.tag === a.tag)) links.push(h('button', { class: 'btn sec', onclick: () => { bankTab.g = a.tag; bankTab.c = ''; bankTab.t = S.bank.some(x => x.tag === a.tag && x.kind === 'hook') ? 'hook' : 'cta'; go('#/bank'); } }, '📚 نمونه‌های «' + a.tag + '» در بانک'));
   if (a.tpl) links.push(h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '4px 0 12px' } }, 'موقع ساختن سناریو، قالب «' + a.tpl + '» رو انتخاب کن.'));
   if (links.length) app.append(...links);
@@ -1298,7 +1299,12 @@ function drawEditorPage() {
   app.append(seg);
   centerTab(seg);
   if (tab === 'script' || tab === 'caption') brandPeek(app, c);
-  if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
+  if (tab === 'script') {
+    feedbackBox(app);
+    if (s.mode === 'beats') buildBeats(app);
+    if (s.checklist.some(x => x.coverCheck)) app.append(checklistBox(s, true));
+    if (s.mode === 'film') buildEditor(app);
+  }
   else if (tab === 'caption') buildCaption(app);
   else if (tab === 'imgs') buildPhotos(app);
   else if (tab === 'mirror') buildMirror(app);
@@ -1396,6 +1402,12 @@ function toggleFilm() {
 /* ---------- سبک کاور ---------- */
 // تصویر کوچک هر سبک از یک تصویر ۸×۵ بریده می‌شود
 const coverThumb = (st, w) => h('i', { class: 'cvth', style: { width: w + 'px', backgroundPosition: (st.i % 8) / 7 * 100 + '% ' + Math.floor(st.i / 8) / 4 * 100 + '%' } });
+function updateCoverStyle(s, id) {
+  s.coverStyle = id;
+  C.syncCoverChecks(s);
+  s.updated = Date.now();
+  save();
+}
 function coverStyleBox(s) {
   const box = h('div');
   const draw = () => {
@@ -1407,26 +1419,30 @@ function coverStyleBox(s) {
       h('div', { class: 'm' }, h('b', null, st.name), h('div', { class: 'sub' }, g.name), h('div', { class: 'tip' }, st.tip),
         st.shot ? h('div', { class: 'tip' }, '📸 ' + st.shot) : null,
         h('div', { class: 'btns', style: { marginTop: '8px' } },
-          h('button', { class: 'btn sm', onclick: () => {
-            const add = C.coverChecks(st).filter(t => !s.checklist.some(x => x.text === t));
-            if (!add.length) { toast('از قبل توی چک‌لیست ضبط هست'); return; }
-            add.forEach(t => s.checklist.push({ id: C.uid(), text: t, done: false })); touch();
-            toast(C.fa(add.length) + ' مورد به چک‌لیست ضبط (تب مشخصات) اضافه شد');
-          } }, '+ چک‌لیست ضبط'),
+          h('button', { class: 'btn sm', onclick: () => { setTab('script'); $('#cover-shots').scrollIntoView({ block: 'nearest' }); } }, 'شات‌های کاور'),
           h('button', { class: 'btn sm sec', onclick: () => coverStylePicker(s, draw) }, 'عوض کردن'),
-          h('button', { class: 'btn sm sec', onclick: () => { const old = s.coverStyle; s.coverStyle = ''; touch(); draw(); toast('سبک برداشته شد', () => { s.coverStyle = old; touch(); draw(); }); } }, 'برداشتن')))));
+          h('button', { class: 'btn sm sec', onclick: () => {
+            const oldChecks = s.checklist.filter(x => x.coverCheck);
+            updateCoverStyle(s, '');
+            draw();
+            toast('سبک برداشته شد', () => {
+              s.checklist.push(...oldChecks);
+              updateCoverStyle(s, st.id);
+              if (cur === s && $('.ctabs')) drawEditorPage();
+            });
+          } }, 'برداشتن')))));
   };
   draw();
   return box;
 }
 function coverStylePicker(s, done) {
   sheet('🎨 سبک کاور', (b, close) => {
-    b.append(h('div', { class: 'mut sm', style: { marginBottom: '8px' } }, 'یکی رو انتخاب کن؛ کنار آمار پست ذخیره می‌شه تا بعداً ببینی کدوم سبک برای هر مشتری بهتر جواب داده.'));
+    b.append(h('div', { class: 'mut sm', style: { marginBottom: '8px' } }, 'سبک رو انتخاب کن تا شات کاور به سناریو اضافه بشه و سبک کنار آمار این پست ذخیره بمونه.'));
     const heads = {};
     b.append(h('div', { class: 'chips' }, C.COVER_GROUPS.map(g => h('button', { class: 'chip', onclick: () => heads[g.k].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, g.name))));
     C.COVER_GROUPS.forEach(g => {
       b.append(heads[g.k] = h('h2', null, g.name), h('div', { class: 'cvgrid' }, C.COVER_STYLES.filter(x => x.g === g.k).map(st =>
-        h('button', { class: 'cvtile' + (s.coverStyle === st.id ? ' on' : ''), onclick: () => { s.coverStyle = st.id; touch(); close(); done(); toast('سبک «' + st.name + '» انتخاب شد'); } },
+        h('button', { class: 'cvtile' + (s.coverStyle === st.id ? ' on' : ''), onclick: () => { updateCoverStyle(s, st.id); close(); done(); toast('سبک «' + st.name + '» انتخاب شد'); } },
           coverThumb(st, 96), h('span', null, st.name)))));
     });
   });
@@ -1463,7 +1479,7 @@ function buildCaption(app) {
   // مدل‌های متن کاور: لمس = نشستن قالب و انتخاب اولین جای خالی
   const models = h('div', { class: 'chips', style: { marginTop: '6px' } }, C.COVER_TEXT.map(m => h('button', { class: 'chip', title: m.tpl, onclick: () => {
     const v = cover.value.trimEnd(), at = v ? v.length + 1 : 0;
-    cover.value = (v ? v + '\n' : '') + m.tpl; s.cover = cover.value; touch();
+    cover.value = (v ? v + '\n' : '') + m.tpl;
     cover.dispatchEvent(new Event('input')); cover.focus();
     const i = cover.value.indexOf('…', at); if (i >= 0) cover.setSelectionRange(i, i + 1);
   } }, m.name)));
@@ -1522,22 +1538,28 @@ function buildInfo(app) {
 }
 /* چک‌لیست ضبط: لیست تیک‌دار وسایل و کارهای قبل از ضبط */
 const CHECK_SUG = ['نور', 'میکروفون', 'شارژ گوشی', 'حافظه‌ی خالی', 'لباس', 'لوکیشن', 'وسایل صحنه', 'سه‌پایه'];
-function checklistBox(s) {
-  const box = h('div', { class: 'field' });
+function checklistBox(s, coverOnly = false) {
+  const box = h('div', { class: 'field', id: coverOnly ? 'cover-shots' : 'recording-checklist' });
   const draw = () => {
     box.innerHTML = '';
-    const done = s.checklist.filter(x => x.done).length;
-    box.append(h('label', null, 'چک‌لیست ضبط' + (s.checklist.length ? ' · ' + C.fa(done) + ' از ' + C.fa(s.checklist.length) : '')));
+    const items = coverOnly ? s.checklist.filter(x => x.coverCheck) : s.checklist;
+    const done = items.filter(x => x.done).length;
+    const title = coverOnly ? '🎥 لیست شات کاور' : 'چک‌لیست ضبط';
+    box.append(h('label', null, title + (items.length ? ' · ' + C.fa(done) + ' از ' + C.fa(items.length) : '')));
     const list = h('div', { class: 'card ck' });
-    s.checklist.forEach(it => list.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
-      h('button', { class: 'ckbox', onclick: () => { it.done = !it.done; touch(); draw(); }, 'aria-label': it.done ? 'برداشتن تیک' : 'تیک' }, it.done ? '✓' : ''),
-      h('span', { onclick: () => { it.done = !it.done; touch(); draw(); } }, it.text),
-      h('button', { class: 'ckdel', onclick: () => { s.checklist = s.checklist.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×'))));
+    items.forEach(it => {
+      const toggle = () => { it.done = !it.done; touch(); draw(); };
+      list.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
+        h('button', { class: 'ckbox', onclick: toggle, 'aria-label': it.text, 'aria-pressed': String(it.done) }, it.done ? '✓' : ''),
+        h('span', { onclick: toggle }, it.text),
+        it.coverCheck ? null : h('button', { class: 'ckdel', onclick: () => { s.checklist = s.checklist.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×')));
+    });
+    box.append(list);
+    if (coverOnly) return;
     const inp = h('input', { placeholder: 'مورد تازه، مثلاً: رینگ لایت' });
     const add = t => { t = t.trim(); if (!t || s.checklist.some(x => x.text === t)) return false; s.checklist.push({ id: C.uid(), text: t, done: false }); touch(); return true; };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (add(inp.value)) { draw(); box.querySelector('input').focus(); } } });
     list.append(h('div', { class: 'ckadd' }, inp, h('button', { class: 'btn sm', onclick: () => { if (add(inp.value)) draw(); } }, 'افزودن')));
-    box.append(list);
     const sug = CHECK_SUG.filter(x => !s.checklist.some(y => y.text === x));
     if (sug.length) box.append(h('div', { class: 'chips', style: { marginTop: '6px' } }, sug.map(x => h('button', { class: 'chip', onclick: () => { add(x); draw(); } }, '+ ' + x))));
   };
