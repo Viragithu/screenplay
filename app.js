@@ -725,6 +725,68 @@ function buildBrand(app, c) {
       h('div', { style: { height: '8px' } }), ta));
   }
 }
+/* ---------- بریف: ۱۷ سؤال اول همکاری ---------- */
+async function shareText(text, okMsg) {
+  if (navigator.share) { try { await navigator.share({ text }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
+  try { await navigator.clipboard.writeText(text); toast(okMsg || 'کپی شد؛ توی تلگرام یا واتس‌اپ بچسبون.'); return true; } catch (e) { toast('کپی نشد'); return false; }
+}
+const BRIEF_TO = { 3: ['audience', 'مخاطب'], 8: ['tone', 'لحن'] };
+const BRIEF_IDEAS = [13, 14, 15, 16, 17];
+function buildBrief(app, c) {
+  const n = C.briefCount(c), N = C.BRIEF.length;
+  app.append(h('div', { class: 'gprog' }, h('div', { class: 'gbar' }, h('i', { style: { width: Math.round(n / N * 100) + '%' } })), h('span', null, C.fa(n) + ' از ' + C.fa(N) + ' جواب')));
+  app.append(h('div', { class: 'btns', style: { marginBottom: '8px' } },
+    h('button', { class: 'btn', onclick: () => shareText(C.briefQuestions(c.name), 'سؤال‌ها کپی شد؛ برای مشتری بفرست.') }, '📤 فرستادن سؤال‌ها'),
+    h('button', { class: 'btn sec', onclick: () => briefPaste(c) }, '📥 چسباندن جواب‌ها')));
+  app.append(h('div', { class: 'bhint', style: { margin: '0 4px 12px' } }, 'سؤال‌ها رو برای مشتری بفرست. جوابش رو که داد، کل متن رو با «چسباندن جواب‌ها» بذار؛ هر جواب خودش زیر سؤال خودش می‌ره. یا مستقیم همین‌جا بنویس.'));
+  C.BRIEF.forEach((q, i) => {
+    const k = i + 1;
+    const ta = autoGrow(h('textarea', { rows: 2, placeholder: 'جواب…' }, (c.brief[k] || '')));
+    const extra = h('div', { class: 'chips', style: { flexWrap: 'wrap', paddingBottom: '0', marginTop: '6px' } });
+    const drawExtra = () => {
+      extra.innerHTML = '';
+      const v = ta.value.trim(); if (!v) return;
+      if (BRIEF_TO[k]) { const [f, l] = BRIEF_TO[k]; extra.append(h('button', { class: 'chip', onclick: () => {
+        const cur0 = (c.brand[f] || '').trim(); if (cur0.includes(v)) { toast('قبلاً توی پرونده‌ی برند هست'); return; }
+        c.brand[f] = cur0 ? cur0 + '\n' + v : v; c.updated = Date.now(); save(); toast('به «' + l + '» پرونده‌ی برند رفت');
+      } }, '→ «' + l + '» در پرونده‌ی برند')); }
+      if (BRIEF_IDEAS.includes(k)) extra.append(h('button', { class: 'chip', onclick: () => {
+        const idea = C.newIdea(c.name + ' — ' + q.split(/[؟?]/)[0].slice(0, 60) + '\n' + v); S.ideas.push(idea); save(); toast('به صندوق ایده رفت 💡');
+      } }, '💡 به صندوق ایده'));
+    };
+    let t0 = 0;
+    ta.addEventListener('input', () => {
+      const v = ta.value; if (v.trim()) c.brief[k] = v; else delete c.brief[k];
+      c.updated = Date.now(); clearTimeout(t0); t0 = setTimeout(() => { save(); drawExtra(); }, 300);
+    });
+    ta.addEventListener('blur', () => { clearTimeout(t0); save(); drawExtra(); });
+    drawExtra();
+    app.append(h('div', { class: 'beat bqa' + (c.brief[k] ? '' : ' bempty') }, h('div', { class: 'bq' }, h('span', { class: 'cnum' }, C.fa(k)), h('b', null, q)), ta, extra));
+  });
+  app.append(h('button', { class: 'btn sec', style: { margin: '4px 0 12px' }, onclick: () => shareText(C.briefText(c), 'بریف کامل کپی شد.') }, '📄 کپی یا فرستادن بریف کامل'));
+}
+function briefPaste(c) {
+  sheet('📥 جواب‌های مشتری', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 8, placeholder: 'کل پیام مشتری رو اینجا بچسبون. جواب‌ها باید شماره‌ی سؤال داشته باشن، مثل «۱. …»' }));
+    const info = h('div', { class: 'mut sm', style: { margin: '6px 2px 10px' } });
+    const go2 = h('button', { class: 'btn', disabled: true }, 'گذاشتن جواب‌ها');
+    let found = {};
+    const upd = () => {
+      found = C.parseBrief(ta.value); const ks = Object.keys(found).map(Number);
+      const over = ks.filter(k => (c.brief[k] || '').trim() && c.brief[k].trim() !== found[k]);
+      info.textContent = ks.length ? C.fa(ks.length) + ' جواب پیدا شد (سؤال ' + ks.map(C.fa).join('، ') + ')' + (over.length ? '. جواب قبلی ' + C.fa(over.length) + ' سؤال عوض می‌شه.' : '') : (ta.value.trim() ? 'جوابی با شماره پیدا نشد.' : '');
+      go2.disabled = !ks.length;
+    };
+    ta.addEventListener('input', upd);
+    go2.addEventListener('click', () => {
+      const before = Object.assign({}, c.brief);
+      Object.assign(c.brief, found); c.updated = Date.now(); save(); close(); route();
+      toast(C.fa(Object.keys(found).length) + ' جواب گذاشته شد', () => { c.brief = before; c.updated = Date.now(); save(); route(); });
+    });
+    b.append(ta, info, go2);
+    setTimeout(() => ta.focus(), 250);
+  });
+}
 let brandOpen = false;
 function brandPeek(app, c) {
   if (!C.hasBrand(c)) return;
@@ -831,12 +893,13 @@ function viewClient(id) {
     const tabB = (k, label) => h('button', { class: t === k ? 'on' : '', onclick: () => { clientTab[id] = k; viewClient(id); } }, label);
     const g = S.goals.filter(x => x.clientId === c.id), gOpen = g.filter(x => !x.done).length;
     const tabs = h('div', { class: 'ctabs' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)),
-      tabB('people', '👤 افراد' + (peopleOf(c.id).length ? ' ' + C.fa(peopleOf(c.id).length) : '')), tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brand', 'برند'));
+      tabB('people', '👤 افراد' + (peopleOf(c.id).length ? ' ' + C.fa(peopleOf(c.id).length) : '')), tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brief', '📋 بریف ' + C.fa(C.briefCount(c)) + '/' + C.fa(C.BRIEF.length)), tabB('brand', 'برند'));
     app.append(tabs);
     requestAnimationFrame(() => { const on = tabs.querySelector('.on'); if (on) tabs.scrollLeft += on.getBoundingClientRect().left - tabs.getBoundingClientRect().left - tabs.clientWidth / 2 + on.clientWidth / 2; });
     if (t === 'notes') { buildNotes(app, c); return; }
     if (t === 'goals') { buildGoals(app, c); return; }
     if (t === 'people') { buildPeople(app, c); return; }
+    if (t === 'brief') { buildBrief(app, c); return; }
     if (t === 'brand') { buildBrand(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }

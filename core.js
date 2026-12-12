@@ -25,7 +25,7 @@
   const COLORS = ['#0f766e', '#7c3aed', '#db2777', '#ea580c', '#2563eb', '#65a30d', '#0891b2', '#b45309'];
   function newClient(name, color) {
     const now = Date.now();
-    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', tags: '', brand: {}, quota: {}, created: now, updated: now };
+    return { id: uid(), name: name || 'مشتری تازه', handle: '', color: color || COLORS[0], notes: '', tags: '', brand: {}, brief: {}, quota: {}, created: now, updated: now };
   }
   /* ---------- سناریوی ساده: قلاب، بدنه، دعوت به اقدام ---------- */
   const PARTS = [
@@ -128,6 +128,61 @@
     { k: 'look', label: 'رنگ‌ها، فونت و ظاهر', ph: 'مثلاً: سفید و طلایی، لوگو گوشه‌ی پایین' },
     { k: 'info', label: 'اطلاعات ثابت (برای کپشن)', ph: 'آدرس، شماره‌ی تماس، سایت، ساعت کاری…' },
   ];
+  /* ---------- بریف: سؤال‌های اول همکاری با هر مشتری ---------- */
+  const BRIEF = [
+    'لطفاً شرکت/سازمان خود را معرفی کنید و درباره‌ی خدمات و محصولاتی که ارائه می‌کنید، توضیحاتی ارائه بدهید. (منابع موجود، دفتر کار، نیروی انسانی و…)',
+    'در راستای این همکاری مجموعه‌ی شما دقیقاً به چه هدفی می‌خواهد برسد؟ و انتظاراتش چیست؟',
+    'مخاطب محصولات/خدمات شما «دقیقاً» چه کسانی هستند؟ طبقه‌ی فرهنگی، اقتصادی و اجتماعی آن‌ها چگونه است؟',
+    'تا به حال از چه ابزارهایی برای تبلیغات و بازاریابی شرکت/سازمانتان استفاده کرده‌اید؟',
+    'نقاط قوت و نقاط ضعفتان دقیقاً چه چیزی است؟',
+    'مهم‌ترین رقبای مجموعه‌ی شما در حوزه‌ی فعالیت خود را معرفی کنید.',
+    'امتیاز اصلی (مزیت رقابتی) خود را نسبت به رقبا در چه می‌دانید؟',
+    'لحن و صدای مجموعه‌ی شما «دقیقاً» به چه صورت است؟ (صمیمانه، دوستانه، جدی، محاوره‌ای)',
+    'چه مدت زمانی را برای انجام این پروژه در نظر گرفته‌اید؟',
+    'اگر نمونه‌ای از فرایند تولید محتوا، تبلیغات، تیزر معرفی محصول یا برند و سایر بخش‌ها در زمینه‌های مختلف نظرتان را جلب کرده، برای ما بفرستید. (لینک)',
+    'مجری خاصی برای جلوی دوربین آمدن در نظر دارید؟',
+    'محدودیت خاصی برای اجرای پروژه دارید؟',
+    'مشتریان شما بیشتر در کدام بخش از محصولات و خدماتتان اعلام رضایت می‌کنند؟',
+    'مشتریان شما بیشتر در کدام بخش از محصولات و خدماتتان اعلام عدم رضایت می‌کنند؟',
+    'نقاط پنهانی که مشتریان هنگام خرید یا استفاده از محصول به آن توجهی ندارند، دقیقاً چیست؟',
+    'سؤالات متداول و پرتکرار، مسائل و دغدغه‌های اساسی که مشتریان قبل از خرید، در حین خرید و بعد از خرید با آن‌ها مواجه هستند، دقیقاً چیست؟ (از ۱ تا ۱۰۰ مورد)',
+    'محصولات پرفروش و پرطرفدار شما کدام‌اند؟',
+  ];
+  const briefCount = c => BRIEF.filter((q, i) => ((c.brief || {})[i + 1] || '').trim()).length;
+  function briefQuestions(name) {
+    return ['سؤال‌های بریف' + (name ? ' — ' + name : ''), 'لطفاً جواب هر سؤال رو زیر شماره‌ی همون سؤال بنویسید.', '']
+      .concat(BRIEF.map((q, i) => fa(i + 1) + '. ' + q + '\n')).join('\n').trim();
+  }
+  function briefText(c) {
+    return ['بریف ' + c.name, ''].concat(BRIEF.map((q, i) => fa(i + 1) + '. ' + q + '\n' + (((c.brief || {})[i + 1] || '').trim() || '—') + '\n')).join('\n').trim();
+  }
+  /* جواب‌های چسبانده‌شده: هر خطی که با شماره شروع شود، جواب همان سؤال است؛ متن سؤال اگر تکرار شده باشد حذف می‌شود */
+  function parseBrief(text) {
+    const out = {}; let n = 0, buf = [], inner = 0;
+    const flush = () => {
+      if (!n) return;
+      let L = buf.slice();
+      const q = BRIEF[n - 1].replace(/\s+/g, ' ');
+      const head = q.slice(0, 18);
+      if (L.length && L[0].replace(/\s+/g, ' ').trim().startsWith(head)) {
+        const first = L[0];
+        const k = Math.max(first.lastIndexOf('؟'), first.lastIndexOf('?'), first.lastIndexOf(')'));
+        const rest = k >= 0 && k < first.length - 1 && first.length > q.length * 0.6 ? first.slice(k + 1) : '';
+        L = [rest].concat(L.slice(1));
+      }
+      const a = L.join('\n').replace(/^\s*(جواب|پاسخ)\s*[:：]\s*/, '').trim();
+      if (a && a !== '—' && a !== '-') out[n] = (out[n] ? out[n] + '\n' : '') + a;
+    };
+    for (const line of String(text || '').split('\n')) {
+      const m = /^\s*(?:سؤال|سوال)?\s*([0-9۰-۹٠-٩]{1,2})\s*[.)\-–:٫،]\s*(.*)$/.exec(line);
+      const k = m ? +toEnDigits(m[1]) : 0;
+      // فهرست شماره‌دار داخل یک جواب (مثلاً سؤال‌های پرتکرار) جواب بعدی حساب نمی‌شود
+      if (k > n && k <= BRIEF.length && (!inner || k !== inner + 1) && !out[k]) { flush(); n = k; buf = [m[2]]; inner = 0; }
+      else if (n) { buf.push(line); if (k) inner = k; }
+    }
+    flush();
+    return out;
+  }
   /* ---------- افراد هر مشتری (مثلاً پزشک‌های یک کلینیک) ---------- */
   const PERSON = [
     { k: 'role', label: 'تخصص یا سمت', ph: 'مثلاً: متخصص پوست و مو' },
@@ -163,6 +218,8 @@
     const b = o.brand && typeof o.brand === 'object' ? o.brand : {};
     o.brand = {}; for (const f of BRAND) o.brand[f.k] = String(b[f.k] == null ? '' : b[f.k]);
     const q = o.quota && typeof o.quota === 'object' ? o.quota : {};
+    const br = o.brief && typeof o.brief === 'object' ? o.brief : {};
+    o.brief = {}; BRIEF.forEach((q, i) => { const v = String(br[i + 1] == null ? '' : br[i + 1]); if (v.trim()) o.brief[i + 1] = v; });
     o.quota = {}; for (const k of KINDS) { const n = Math.floor(+toEnDigits(q[k] == null ? 0 : q[k])); if (n > 0) o.quota[k] = Math.min(n, 999); }
     if (!o.name.trim()) o.name = 'بی‌نام';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
@@ -795,7 +852,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
