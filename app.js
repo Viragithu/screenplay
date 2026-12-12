@@ -2209,13 +2209,22 @@ function insightsSheet(c) {
     const kinds = C.KINDS.map(k => { const l = list.filter(x => x.kind === k); return l.length ? { k, n: l.length, avg: l.reduce((a, x) => a + x.stats.views, 0) / l.length } : null; }).filter(Boolean).sort((a, b2) => b2.avg - a.avg);
     if (kinds.length > 1) b.append(h('h2', null, 'میانگین بازدید هر نوع'), h('div', { class: 'card', style: { padding: '8px 14px' } },
       kinds.map(x => h('div', { class: 'kv' }, h('span', null, x.k + ' (' + C.fa(x.n) + ')'), h('b', null, C.fmtNum(Math.round(x.avg)))))));
+    // هر سبک کاور چقدر بازدید گرفته
+    const styles = [...new Set(list.map(x => x.coverStyle).filter(Boolean))].map(id => {
+      const st = C.coverStyle(id), l = list.filter(x => x.coverStyle === id);
+      return st ? { st, n: l.length, avg: l.reduce((a, x) => a + x.stats.views, 0) / l.length, eng: l.reduce((a, x) => a + C.engagement(x.stats), 0) / l.length } : null;
+    }).filter(Boolean).sort((a, b2) => b2.avg - a.avg);
+    if (styles.length) b.append(h('h2', null, '🎨 کدوم سبک کاور بهتر جواب داده؟'), h('div', { class: 'card', style: { padding: '8px 14px' } },
+      styles.map((x, i) => h('div', { class: 'kv cvkv' }, h('span', null, coverThumb(x.st, 26), (i === 0 && styles.length > 1 ? '🏆 ' : '') + x.st.name + ' (' + C.fa(x.n) + ')'),
+        h('b', null, C.fmtNum(Math.round(x.avg)), h('small', null, ' · ' + C.pct(x.eng))))),
+      h('div', { class: 'mut sm', style: { padding: '6px 0 4px' } }, styles.length > 1 ? 'میانگین بازدید · تعامل. با ۳ پست یا بیشتر از هر سبک، مقایسه قابل‌اعتمادتره.' : 'برای مقایسه، برای پست‌های دیگه هم سبک کاور رو انتخاب کن.')));
     const top = (label, key, fmt) => {
       const sorted = list.slice().sort((a, b2) => key(b2) - key(a)).slice(0, 5);
       b.append(h('h2', null, label), h('div', { class: 'card list' }, sorted.map((x, i) => {
         const hook = x.mode === 'beats' ? (x.beats.find(bb => bb.role === 'hook') || {}).text || '' : '';
         return h('div', { class: 'it', onclick: () => { close(); go('#/s/' + x.id); } },
           h('span', { class: 'cnum' }, C.fa(i + 1)),
-          h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, fmt(x) + '، ' + x.kind),
+          h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, fmt(x) + '، ' + x.kind + (C.coverStyle(x.coverStyle) ? '، کاور: ' + C.coverStyle(x.coverStyle).name : '')),
             hook.trim() ? h('div', { class: 'sub', style: { display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'قلاب: ' + hook.trim().split('\n')[0]) : null));
       })));
     };
