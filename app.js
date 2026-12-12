@@ -1422,7 +1422,14 @@ function buildCaption(app) {
     tags.value = nv; s.tags = nv; tags.dispatchEvent(new Event('input')); toast('هشتگ‌ها اضافه شد');
   } }, '+ ' + (g.length > 32 ? g.slice(0, 32) + '…' : g))))
     : cl ? h('div', { class: 'count', style: { textAlign: 'right' } }, h('a', { href: '#', onclick: e => { e.preventDefault(); editClient(cl); } }, 'هشتگ‌های همیشگی ' + cl.name + ' رو یه بار ذخیره کن'), ' تا اینجا با یه لمس اضافه بشن.') : null;
-  app.append(field('کاور', cover), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
+  // مدل‌های متن کاور: لمس = نشستن قالب و انتخاب اولین جای خالی
+  const models = h('div', { class: 'chips', style: { marginTop: '6px' } }, C.COVER_TEXT.map(m => h('button', { class: 'chip', title: m.tpl, onclick: () => {
+    const v = cover.value.trimEnd(), at = v ? v.length + 1 : 0;
+    cover.value = (v ? v + '\n' : '') + m.tpl; s.cover = cover.value; touch();
+    cover.dispatchEvent(new Event('input')); cover.focus();
+    const i = cover.value.indexOf('…', at); if (i >= 0) cover.setSelectionRange(i, i + 1);
+  } }, m.name)));
+  app.append(field('کاور', cover, h('div', { class: 'count', style: { textAlign: 'right' } }, 'مدل متن: یکی رو بزن و «…» رو پر کن'), models), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => copy(s.caption.trim() + (s.tags.trim() ? '\n\n' + s.tags.trim() : ''), 'کپشن و هشتگ') }, 'کپی کپشن + هشتگ'),
       h('button', { class: 'btn sec', onclick: () => copy(s.tags.trim(), 'هشتگ‌ها') }, 'فقط هشتگ')));

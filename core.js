@@ -129,6 +129,25 @@
     if (!o.beats.some(beatHas)) o.beats = simpleBeats();
     return o;
   }
+  /* ---------- مدل‌های متن کاور ---------- */
+  // «…» جای خالی است؛ با لمس، متن در کادر کاور می‌نشیند و جای خالی انتخاب می‌شود
+  const COVER_TEXT = [
+    { name: 'سؤالی', tpl: '… درد داره؟' },
+    { name: 'عددی', tpl: '۳ اشتباه بعد از …' },
+    { name: 'هشدار', tpl: 'این کار رو با … نکن' },
+    { name: 'افسانه یا واقعیت', tpl: '… واقعاً …؟ ❌' },
+    { name: 'قبل و بعد', tpl: '… ماه بعد از …' },
+    { name: 'صدا زدن مخاطب', tpl: 'اگه … داری…' },
+    { name: 'مقایسه', tpl: '… یا …؟' },
+    { name: 'نتیجه‌ی ملموس', tpl: '… ساعت، بدون …' },
+    { name: 'پشت صحنه', tpl: 'پشت صحنه‌ی …' },
+    { name: 'حرف بیمار', tpl: '«فکر نمی‌کردم انقدر …»' },
+    { name: 'دکتر جواب می‌ده', tpl: 'دکتر … جواب می‌ده: …؟' },
+    { name: 'غیرمنتظره', tpl: '… اشتباهه!' },
+    { name: 'راهنما', tpl: 'چطور بفهمی … لازم داری؟' },
+    { name: 'هزینه', tpl: 'چرا قیمت … این‌قدر فرق داره؟' },
+    { name: 'سری', tpl: '… | قسمت …' },
+  ];
   /* ---------- پرونده‌ی برند هر مشتری ---------- */
   const BRAND = [
     { k: 'tone', label: 'لحن و شخصیت برند', ph: 'مثلاً: صمیمی ولی حرفه‌ای، «شما» نه «تو»، شوخی کم' },
@@ -947,7 +966,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { COVER_TEXT, clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
