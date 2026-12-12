@@ -1177,6 +1177,11 @@ function newScriptSheet(clientId, due, personId) {
     const create = () => {
       const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId); s.personId = pid;
       const t = allT().find(x => x.id === tpl); if (t) s.beats = C.beatsFromParts(t.parts);
+      const p = getPerson(pid);
+      if (t && t.id === 't-dr' && p) { // پرونده‌ی شخص، پیش‌نویس بخش‌های معرفی و اعتماد می‌شود
+        s.beats[1].text = [p.name, p.role, p.years && 'سابقه: ' + p.years, p.services && 'کارهای اصلی: ' + p.services].filter(x => x && x.trim()).join('\n');
+        s.beats[4].text = [p.uni, p.courses].filter(x => x && x.trim()).join('\n');
+      }
       s.kind = kind; s.status = due ? 'idea' : 'write'; s.author = S.settings.author || '';
       if (due) s.due = due;
       S.scripts.push(s); save(); close();
