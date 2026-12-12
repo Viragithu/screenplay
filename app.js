@@ -217,7 +217,8 @@ function viewHome() {
     const mine = S.scripts.filter(s => s.clientId === c.id);
     const open = mine.filter(isOpen).length, ready = mine.filter(s => s.status === 'ready').length;
     const nn = S.notes.filter(n => n.clientId === c.id).length;
-    const info = (mine.length ? C.fa(mine.length) + ' سناریو' + (open ? ' · ' + C.fa(open) + ' در جریان' : '') + (ready ? ' · ' + C.fa(ready) + ' آماده‌ی ضبط' : '') : 'هنوز سناریویی ننوشته‌ای') + (nn ? ' · ' + C.fa(nn) + ' یادداشت' : '');
+    const gl = S.goals.filter(x => x.clientId === c.id), gd = gl.filter(x => x.done).length;
+    const info = (mine.length ? C.fa(mine.length) + ' سناریو' + (open ? ' · ' + C.fa(open) + ' در جریان' : '') + (ready ? ' · ' + C.fa(ready) + ' آماده‌ی ضبط' : '') : 'هنوز سناریویی ننوشته‌ای') + (nn ? ' · ' + C.fa(nn) + ' یادداشت' : '') + (gl.length ? ' · 🎯 ' + C.fa(gd) + '/' + C.fa(gl.length) : '');
     body.append(h('div', { class: 'card client', onclick: () => go('#/c/' + c.id) },
       h('div', { class: 'av', style: { background: c.color } }, initial(c.name)),
       h('div', { class: 'm' }, h('b', null, c.name), h('span', null, info), quotaLine(c)),
@@ -252,11 +253,11 @@ const todoTick = (x, after) => e => {
   const st = window.scrollY; route(); window.scrollTo(0, st);
   if (after !== false) toast(x.done ? 'انجام شد ✓' : 'تیک برداشته شد', () => { x.done = !x.done; x.doneAt = x.done ? Date.now() : 0; x.updated = Date.now(); save(); const y = window.scrollY; route(); window.scrollTo(0, y); });
 };
-function todoRow(x, showDue) {
+function todoRow(x, showDue, arr) {
   const d = C.daysUntil(x.due), late = !x.done && d != null && d < 0;
   return h('div', { class: 'trow' + (x.done ? ' done' : '') },
     h('button', { class: 'ckbox', onclick: todoTick(x), 'aria-label': x.done ? 'برداشتن تیک' : 'انجام شد' }, x.done ? '✓' : ''),
-    h('span', { class: 'ttx', onclick: () => todoSheet(x) }, x.text,
+    h('span', { class: 'ttx', onclick: () => todoSheet(x, arr) }, x.text,
       showDue && x.due && !x.done ? h('span', { class: 'pill' + (late ? ' late' : ''), style: { marginRight: '6px' } }, C.dueLabel(x.due)) : null));
 }
 /* کارت صفحه‌ی اول: کارهای امروز و عقب‌افتاده */
@@ -383,29 +384,30 @@ function pickDay(val, onPick) {
       h('button', { class: 'btn', onclick: () => { onPick(v); close(); } }, 'تأیید'));
   });
 }
-function todoSheet(x) {
-  sheet(x ? 'کار' : 'کار تازه', (b, close) => {
-    const ta = autoGrow(h('textarea', { rows: 2, placeholder: 'چی کار باید بکنی؟' }, x ? x.text : ''));
+function todoSheet(x, arr, clientId) {
+  const goal = arr === S.goals, L = arr || L, noun = goal ? 'هدف' : 'کار';
+  sheet(x ? noun : noun + ' تازه', (b, close) => {
+    const ta = autoGrow(h('textarea', { rows: 2, placeholder: goal ? 'مثلاً: ۱۰ هزار فالوور تا آخر دی' : 'چی کار باید بکنی؟' }, x ? x.text : ''));
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); close(); } });
-    let due = x ? x.due : C.todayJ(), gone = false, item = x;
-    b.append(ta, h('div', { style: { height: '10px' } }), field('روز', datePicker(due, v => { due = v; })));
+    let due = x ? x.due : goal ? '' : C.todayJ(), gone = false, item = x;
+    b.append(ta, h('div', { style: { height: '10px' } }), field(goal ? 'تا کِی؟ (اختیاری)' : 'روز', datePicker(due, v => { due = v; })));
     b.append(h('button', { class: 'btn', onclick: () => { if (!ta.value.trim()) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (x) b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
-      h('button', { class: 'btn sec', onclick: () => { gone = true; const i = S.todos.indexOf(x);
+      h('button', { class: 'btn sec', onclick: () => { gone = true; const i = L.indexOf(x);
         if (i >= 0) { x.text = ta.value.trim() || x.text; x.due = due; x.done = !x.done; x.doneAt = x.done ? Date.now() : 0; x.updated = Date.now(); }
         save(); close(); route(); toast(x.done ? 'انجام شد ✓' : 'تیک برداشته شد'); } }, x.done ? 'برداشتن تیک' : '✓ انجام شد'),
       h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
-        gone = true; const i = S.todos.indexOf(x); if (i >= 0) S.todos.splice(i, 1); save(); close(); route();
-        toast('کار حذف شد', () => { if (!S.todos.includes(x)) S.todos.splice(Math.min(i, S.todos.length), 0, x); save(); route(); });
+        gone = true; const i = L.indexOf(x); if (i >= 0) L.splice(i, 1); save(); close(); route();
+        toast(noun + ' حذف شد', () => { if (!L.includes(x)) L.splice(Math.min(i, L.length), 0, x); save(); route(); });
       } }, 'حذف')));
     else setTimeout(() => ta.focus(), 250);
     return bg => {
       const t = ta.value.trim().replace(/\s*\n+\s*/g, ' ');
       if (gone || !t) return;
-      if (!item) { item = C.newTodo(t, due); S.todos.push(item); }
+      if (!item) { item = goal ? C.newGoal(clientId, t, due) : C.newTodo(t, due); L.push(item); }
       else if (t !== item.text || due !== item.due) { item.text = t; item.due = due; item.updated = Date.now(); }
       else return;
-      save(); if (!bg) { route(); toast(x ? 'ذخیره شد' : 'کار اضافه شد'); }
+      save(); if (!bg) { route(); toast(x ? 'ذخیره شد' : noun + ' اضافه شد'); }
     };
   });
 }
@@ -769,6 +771,7 @@ function deleteClient(c) {
       const ci = S.clients.indexOf(c), madeIdeas = [];
       S.clients.splice(ci, 1);
       S.notes = S.notes.filter(n => n.clientId !== c.id);
+      const goals = S.goals.filter(n => n.clientId === c.id); S.goals = S.goals.filter(n => n.clientId !== c.id);
       if (keep) {
         mine.forEach(s => { s.clientId = ''; });
         notes.forEach(n => { const i = C.newIdea(c.name + ': ' + n.text); i.created = n.created; madeIdeas.push(i); S.ideas.push(i); });
@@ -779,6 +782,7 @@ function deleteClient(c) {
         if (!S.clients.includes(c)) S.clients.splice(Math.min(ci, S.clients.length), 0, c);
         mine.forEach(s => { s.clientId = c.id; if (!S.scripts.includes(s)) S.scripts.push(s); });
         notes.forEach(n => { if (!S.notes.includes(n)) S.notes.push(n); });
+        goals.forEach(n => { if (!S.goals.includes(n)) S.goals.push(n); });
         S.ideas = S.ideas.filter(i => !madeIdeas.includes(i));
         save(); route();
       });
@@ -802,8 +806,13 @@ function viewClient(id) {
     const nNotes = S.notes.filter(n => n.clientId === c.id).length;
     const t = clientTab[id] || 'scripts';
     const tabB = (k, label) => h('button', { class: t === k ? 'on' : '', onclick: () => { clientTab[id] = k; viewClient(id); } }, label);
-    app.append(h('div', { class: 'seg' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)), tabB('brand', 'برند')));
+    const g = S.goals.filter(x => x.clientId === c.id), gOpen = g.filter(x => !x.done).length;
+    const tabs = h('div', { class: 'ctabs' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)),
+      tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brand', 'برند'));
+    app.append(tabs);
+    requestAnimationFrame(() => { const on = tabs.querySelector('.on'); if (on) tabs.scrollLeft += on.getBoundingClientRect().left - tabs.getBoundingClientRect().left - tabs.clientWidth / 2 + on.clientWidth / 2; });
     if (t === 'notes') { buildNotes(app, c); return; }
+    if (t === 'goals') { buildGoals(app, c); return; }
     if (t === 'brand') { buildBrand(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }
@@ -828,6 +837,30 @@ function viewClient(id) {
   } }, '📦 بایگانی منتشرشده‌های بالای یک ماه (' + C.fa(oldDone.length) + ')'));
   app.append(shown.length ? h('div', { class: 'card list' }, shown.map(s => scriptRow(s, false)))
     : h('div', { class: 'empty' }, mine.length ? 'سناریویی با این وضعیت نیست.' : 'هنوز سناریویی برای ' + (c ? c.name : 'این بخش') + ' ننوشته‌ای.'));
+}
+/* ---------- هدف‌های هر مشتری: لیست تیک‌دار، با موعد اختیاری ---------- */
+function buildGoals(app, c) {
+  const inp = h('input', { type: 'text', placeholder: 'هدف تازه… (مثلاً ۳ ریلز آموزشی در ماه)', enterkeyhint: 'done' });
+  const addIt = () => { const t = inp.value.trim(); if (!t) { inp.focus(); return; } S.goals.push(C.newGoal(c.id, t, '')); save(); inp.value = ''; draw(); inp.focus(); };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addIt(); } });
+  app.append(h('div', { class: 'card', style: { padding: '12px' } }, h('div', { class: 'tadd' }, inp, h('button', { class: 'btn sm', onclick: addIt, onmousedown: e => e.preventDefault() }, 'افزودن')),
+    h('div', { class: 'mut sm', style: { marginTop: '6px' } }, 'برای گذاشتن موعد، روی هدف بزن.')));
+  const list = h('div'); app.append(list);
+  function draw() {
+    list.innerHTML = '';
+    const mine = S.goals.filter(x => x.clientId === c.id);
+    if (!mine.length) { list.append(h('div', { class: 'empty' }, 'هنوز هدفی برای ' + c.name + ' ننوشتی.', h('br'), 'تارگت‌های این پروژه رو اینجا بنویس و هر کدوم رسید، تیکش بزن.')); return; }
+    const open = mine.filter(x => !x.done).sort((a, b) => (!a.due - !b.due) || a.due.localeCompare(b.due) || a.created - b.created);
+    const done = mine.filter(x => x.done).sort((a, b) => b.doneAt - a.doneAt);
+    list.append(h('div', { class: 'gprog' }, h('div', { class: 'gbar' }, h('i', { style: { width: Math.round(done.length / mine.length * 100) + '%' } })),
+      h('span', null, C.fa(done.length) + ' از ' + C.fa(mine.length) + ' هدف رسیده')));
+    if (open.length) list.append(h('div', { class: 'card tlist' }, open.map(x => todoRow(x, true, S.goals))));
+    if (done.length) {
+      list.append(h('h2', null, '✓ رسیده', h('span', { class: 'hcnt' }, C.fa(done.length))));
+      list.append(h('div', { class: 'card tlist' }, done.map(x => todoRow(x, false, S.goals))));
+    }
+  }
+  draw();
 }
 /* ---------- تقویم محتوایی هر مشتری (بر اساس موعد سناریوها) ---------- */
 const calMonth = {};

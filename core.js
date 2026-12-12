@@ -215,6 +215,9 @@
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created; o.doneAt = o.done ? (+o.doneAt || o.updated) : 0;
     return o;
   }
+  /* هدف‌های هر مشتری: مثل کار، با شناسه‌ی مشتری */
+  function newGoal(clientId, text, due) { return Object.assign(newTodo(text, due), { clientId: clientId || '' }); }
+  function cleanGoal(n) { const o = cleanTodo(n); o.clientId = String((n && n.clientId) || ''); return o; }
   /* کارها دسته‌بندی می‌شوند: عقب افتاده، امروز، فردا، بعداً، هر وقت شد، انجام شده */
   function todoGroups(list, now) {
     const g = { late: [], today: [], tomorrow: [], later: [], any: [], done: [] };
@@ -247,6 +250,7 @@
     s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(hasBody);
     s.todos = (Array.isArray(s.todos) ? s.todos : []).map(cleanTodo).filter(n => n.text);
     s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(hasBody);
+    s.goals = (Array.isArray(s.goals) ? s.goals : []).map(cleanGoal).filter(n => n.text);
     s.templates = (Array.isArray(s.templates) ? s.templates : []).map(cleanTemplate).filter(t => t.parts.length);
     s.bank = Array.isArray(s.bank) ? s.bank.map(cleanBank).filter(n => n.text) : seedBank();
     // یادداشتِ تکیِ نسخه‌ی قبل (داخل ویرایش مشتری) اولین یادداشت جدای او می‌شود
@@ -259,6 +263,7 @@
     const ids = new Set(s.clients.map(c => c.id));
     for (const sc of s.scripts) if (sc.clientId && !ids.has(sc.clientId)) sc.clientId = '';
     s.notes = s.notes.filter(n => ids.has(n.clientId));
+    s.goals = s.goals.filter(n => ids.has(n.clientId));
     s.settings = Object.assign({ fs: 17 }, s.settings || {});
     s.v = 1;
     return s;
@@ -286,6 +291,7 @@
     mergeList(st.notes, m.notes);
     mergeList(st.todos, m.todos);
     mergeList(st.myNotes, m.myNotes);
+    mergeList(st.goals, m.goals);
     if (Array.isArray(data.bank)) mergeList(st.bank, m.bank);
     mergeList(st.templates, m.templates);
     for (const s of m.scripts) {
@@ -766,7 +772,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
