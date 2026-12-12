@@ -1393,6 +1393,38 @@ function toggleFilm() {
   touch(); tab = 'script'; window.scrollTo(0, 0); drawEditorPage();
 }
 
+/* ---------- سبک کاور ---------- */
+// تصویر کوچک هر سبک از یک تصویر ۸×۵ بریده می‌شود
+const coverThumb = (st, w) => h('i', { class: 'cvth', style: { width: w + 'px', backgroundPosition: (st.i % 8) / 7 * 100 + '% ' + Math.floor(st.i / 8) / 4 * 100 + '%' } });
+function coverStyleBox(s) {
+  const box = h('div');
+  const draw = () => {
+    box.innerHTML = '';
+    const st = C.coverStyle(s.coverStyle);
+    if (!st) { box.append(h('button', { class: 'btn sec', style: { width: '100%' }, onclick: () => coverStylePicker(s, draw) }, '🎨 انتخاب از ' + C.fa(C.COVER_STYLES.length) + ' سبک کاور')); return; }
+    const g = C.COVER_GROUPS.find(x => x.k === st.g);
+    box.append(h('div', { class: 'card cvsel' }, h('button', { class: 'cvbig', onclick: () => coverStylePicker(s, draw), 'aria-label': 'عوض کردن سبک' }, coverThumb(st, 76)),
+      h('div', { class: 'm' }, h('b', null, st.name), h('div', { class: 'sub' }, g.name), h('div', { class: 'tip' }, st.tip),
+        st.shot ? h('div', { class: 'tip' }, '📸 ' + st.shot) : null,
+        h('div', { class: 'btns', style: { marginTop: '8px' } },
+          h('button', { class: 'btn sm sec', onclick: () => coverStylePicker(s, draw) }, 'عوض کردن'),
+          h('button', { class: 'btn sm sec', onclick: () => { const old = s.coverStyle; s.coverStyle = ''; touch(); draw(); toast('سبک برداشته شد', () => { s.coverStyle = old; touch(); draw(); }); } }, 'برداشتن')))));
+  };
+  draw();
+  return box;
+}
+function coverStylePicker(s, done) {
+  sheet('🎨 سبک کاور', (b, close) => {
+    b.append(h('div', { class: 'mut sm', style: { marginBottom: '8px' } }, 'یکی رو انتخاب کن؛ کنار آمار پست ذخیره می‌شه تا بعداً ببینی کدوم سبک برای هر مشتری بهتر جواب داده.'));
+    const heads = {};
+    b.append(h('div', { class: 'chips' }, C.COVER_GROUPS.map(g => h('button', { class: 'chip', onclick: () => heads[g.k].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, g.name))));
+    C.COVER_GROUPS.forEach(g => {
+      b.append(heads[g.k] = h('h2', null, g.name), h('div', { class: 'cvgrid' }, C.COVER_STYLES.filter(x => x.g === g.k).map(st =>
+        h('button', { class: 'cvtile' + (s.coverStyle === st.id ? ' on' : ''), onclick: () => { s.coverStyle = st.id; touch(); close(); done(); toast('سبک «' + st.name + '» انتخاب شد'); } },
+          coverThumb(st, 96), h('span', null, st.name)))));
+    });
+  });
+}
 /* ---------- کپشن ---------- */
 function buildCaption(app) {
   const s = cur;
@@ -1429,7 +1461,7 @@ function buildCaption(app) {
     cover.dispatchEvent(new Event('input')); cover.focus();
     const i = cover.value.indexOf('…', at); if (i >= 0) cover.setSelectionRange(i, i + 1);
   } }, m.name)));
-  app.append(field('کاور', cover, h('div', { class: 'count', style: { textAlign: 'right' } }, 'مدل متن: یکی رو بزن و «…» رو پر کن'), models), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
+  app.append(field('کاور', cover, h('div', { class: 'count', style: { textAlign: 'right' } }, 'مدل متن: یکی رو بزن و «…» رو پر کن'), models), field('سبک کاور', coverStyleBox(s)), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => copy(s.caption.trim() + (s.tags.trim() ? '\n\n' + s.tags.trim() : ''), 'کپشن و هشتگ') }, 'کپی کپشن + هشتگ'),
       h('button', { class: 'btn sec', onclick: () => copy(s.tags.trim(), 'هشتگ‌ها') }, 'فقط هشتگ')));
@@ -2574,7 +2606,7 @@ async function renderPdf(s, withPics, onProg) {
   const measure = (t, bold) => { ctx.font = font(bold, g.fs); return ctx.measureText(t).width / K; };
   const beats = s.mode === 'beats';
   const { pages } = C.layout(beats ? C.beatsToBlocks(s) : s.blocks, measure);
-  const total = pages.length + 1 + ((s.caption + s.tags + s.cover).trim() ? 1 : 0) + (withPics ? s.imgs.length : 0);
+  const total = pages.length + 1 + ((s.caption + s.tags + s.cover + s.coverStyle).trim() ? 1 : 0) + (withPics ? s.imgs.length : 0);
   const imgs = [];
   const blank = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; ctx.direction = 'rtl'; ctx.textBaseline = 'alphabetic'; };
   const text = (t, x, y, align, bold, pt) => { ctx.font = font(bold, pt || g.fs); ctx.textAlign = align; ctx.fillText(t, x * K, y * K); };
@@ -2623,7 +2655,8 @@ async function renderPdf(s, withPics, onProg) {
     await grab();
   }
   // کپشن و هشتگ‌ها در صفحه‌ی آخر (برای فرستادن به مشتری جهت تأیید)
-  const capText = [s.cover.trim() ? 'کاور: ' + s.cover.trim() : '', s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
+  const cst = C.coverStyle(s.coverStyle);
+  const capText = [cst ? 'سبک کاور: ' + cst.name : '', s.cover.trim() ? 'کاور: ' + s.cover.trim() : '', s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
   if (capText) {
     const capBlocks = capText.split('\n').map(x => ({ t: 'action', x }));
     const lines = [];

@@ -1,7 +1,7 @@
 'use strict';
 // نسخه را با هر تغییر فایل‌ها عوض کن تا گوشی نسخه‌ی جدید را بگیرد.
-const VER = 'screenplay-v1.30.0';
-const FILES = ['./', 'index.html', 'app.js', 'core.js', 'learn.js', 'manifest.webmanifest', 'app-icon-192.png', 'app-icon-512.png', 'app-icon-apple.png', 'Vazirmatn-Regular.woff2', 'Vazirmatn-Bold.woff2'];
+const VER = 'screenplay-v1.31.0';
+const FILES = ['./', 'index.html', 'app.js', 'core.js', 'learn.js', 'manifest.webmanifest', 'app-icon-192.png', 'app-icon-512.png', 'app-icon-apple.png', 'Vazirmatn-Regular.woff2', 'Vazirmatn-Bold.woff2', 'cover-styles.webp'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VER).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VER).map(k => caches.delete(k)))).then(() => self.clients.claim()));

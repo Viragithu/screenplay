@@ -55,6 +55,12 @@ h2{font-size:14.5px;margin:16px 4px 8px;color:var(--mut);font-weight:700}
 .add{display:flex;align-items:center;justify-content:center;gap:6px;border:1.5px dashed var(--line);background:none;border-radius:16px;padding:13px;width:100%;color:var(--acc);font-weight:700;margin-bottom:12px}
 .chips{display:flex;gap:7px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:none;border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:4px 13px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.cvth{display:block;flex:none;aspect-ratio:9/16;border-radius:8px;background:var(--chip) url(cover-styles.webp) 0 0/800% 500% no-repeat}
+.cvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-bottom:6px}
+.cvtile{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;padding:4px;border-radius:12px;font-size:12.5px;font-weight:700;color:inherit;text-align:center;line-height:1.4}
+.cvtile .cvth{width:100%!important;box-shadow:0 2px 8px #0002}.cvtile.on{background:var(--acc)}.cvtile.on span{color:#fff}
+.cvsel{display:flex;gap:12px;padding:12px;align-items:flex-start}.cvsel .m{flex:1;min-width:0}.cvsel .sub{font-size:12.5px;color:var(--mut)}.cvsel .tip{font-size:13.5px;margin-top:4px;line-height:1.6}
+.cvbig{border:0;padding:0;background:none;flex:none}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
 @media(prefers-color-scheme:dark){.chip.on{color:#1a0b3d}}
 .seg{display:flex;background:var(--chip);border-radius:12px;padding:3px;gap:3px;margin-bottom:12px}.seg button{flex:1;border:0;background:none;border-radius:10px;padding:7px 4px;font-size:14px;font-weight:700;color:var(--mut)}.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
