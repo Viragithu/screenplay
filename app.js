@@ -150,6 +150,8 @@ const tickInfo = text => { const st = C.listStats(text); return st.total ? ' · 
 
 const getScript = id => S.scripts.find(s => s.id === id);
 const getClient = id => S.clients.find(c => c.id === id);
+/* تب انتخاب‌شده در ردیف تب‌های اسکرولی وسط دیده شود */
+const centerTab = row => requestAnimationFrame(() => { const on = row.querySelector('.on'); if (on) row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - row.clientWidth / 2 + on.clientWidth / 2; });
 const getPerson = id => id ? S.people.find(p => p.id === id) : null;
 const peopleOf = cid => S.people.filter(p => p.clientId === cid).sort((a, b) => a.created - b.created);
 /* انتخاب شخص (اختیاری) از افراد یک مشتری */
@@ -895,7 +897,7 @@ function viewClient(id) {
     const tabs = h('div', { class: 'ctabs' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)),
       tabB('people', '👤 افراد' + (peopleOf(c.id).length ? ' ' + C.fa(peopleOf(c.id).length) : '')), tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brief', '📋 بریف ' + C.fa(C.briefCount(c)) + '/' + C.fa(C.BRIEF.length)), tabB('brand', 'برند'));
     app.append(tabs);
-    requestAnimationFrame(() => { const on = tabs.querySelector('.on'); if (on) tabs.scrollLeft += on.getBoundingClientRect().left - tabs.getBoundingClientRect().left - tabs.clientWidth / 2 + on.clientWidth / 2; });
+    centerTab(tabs);
     if (t === 'notes') { buildNotes(app, c); return; }
     if (t === 'goals') { buildGoals(app, c); return; }
     if (t === 'people') { buildPeople(app, c); return; }
@@ -1206,14 +1208,61 @@ function drawEditorPage() {
     h('button', { class: 'ttl', onclick: () => setTab('info') }, s.title),
     tab === 'script' && s.mode === 'film' ? [undoB, redoB, ib('list', scenesSheet, 'صحنه‌ها')] : null,
     tab === 'script' && s.mode !== 'film' ? ib('🎤', teleprompter, 'تله‌پرامپتر') : null, ib('more', editorMenu, 'منو')));
-  const seg = h('div', { class: 'seg' });
-  [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['imgs', 'عکس‌ها' + (s.imgs.length ? ' ' + C.fa(s.imgs.length) : '')], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
+  const seg = h('div', { class: 'ctabs' }), ms = C.mirrorScore(s);
+  [['script', 'سناریو'], ['caption', 'کاور و کپشن'], ['mirror', '🪞 آینه' + (ms.answered ? ' ' + fmtScore(ms.score) + '/' + C.fa(ms.total) : '')], ['imgs', 'عکس‌ها' + (s.imgs.length ? ' ' + C.fa(s.imgs.length) : '')], ['info', 'مشخصات']].forEach(([k, l]) => seg.append(h('button', { class: tab === k ? 'on' : '', onclick: () => setTab(k) }, l)));
   app.append(seg);
+  centerTab(seg);
   if (tab === 'script' || tab === 'caption') brandPeek(app, c);
   if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
   else if (tab === 'imgs') buildPhotos(app);
+  else if (tab === 'mirror') buildMirror(app);
   else buildInfo(app);
+}
+const fmtScore = n => C.fa(String(n).replace('.5', '٫۵'));
+/* چک‌لیست آینه: آیا مخاطب خودش رو توی این سناریو می‌بینه؟ */
+const PART_LABEL = { hook: 'قلاب', body: 'بدنه', cta: 'دعوت به اقدام' };
+let mirrorHelp = false;
+function buildMirror(app) {
+  const s = cur;
+  const head = h('div', { class: 'card mhead' });
+  const drawHead = () => {
+    const m = C.mirrorScore(s), no = C.MIRROR.filter((q, i) => s.mirror[i + 1] === 'n').length;
+    head.innerHTML = '';
+    head.append(h('div', { class: 'mscore' }, h('b', null, fmtScore(m.score)), h('span', null, 'از ' + C.fa(m.total))),
+      h('div', { class: 'm' }, h('b', null, '🪞 تکنیک آینه‌ای'),
+        h('div', { class: 'mut sm' }, m.answered < m.total ? C.fa(m.total - m.answered) + ' سؤال هنوز جواب نداره' + (no ? '، ' + C.fa(no) + ' تا «نه»' : '') : no ? C.fa(no) + ' جای کار داره؛ قرمزها رو ببین' : 'همه‌ی سؤال‌ها جواب گرفتن ✓'),
+        h('button', { class: 'hlink', style: { padding: '0', marginTop: '2px' }, onclick: () => { mirrorHelp = !mirrorHelp; help.style.display = mirrorHelp ? '' : 'none'; } }, 'آینه‌ای یعنی چی؟')));
+  };
+  const help = h('div', { class: 'card mhelp', style: { display: mirrorHelp ? '' : 'none' } },
+    h('p', null, 'درد، دغدغه، ترس یا آرزوی مخاطب رو طوری توی محتوا نشون بده که حس کنه «این منم!»'),
+    h('ol', null, h('li', null, h('b', null, 'آینه: '), 'شخصیت یا موقعیت آشنا که دقیقاً شبیه مخاطبه.'),
+      h('li', null, h('b', null, 'احساس واقعی: '), 'شکست، سردرگمی، پشیمونی یا حسرتی که مخاطب شاید نتونه بگه.'),
+      h('li', null, h('b', null, 'لباس جدید: '), 'راه‌حل یا دعوت به تغییر.')),
+    h('p', { class: 'mut sm' }, 'قلاب آینه‌ای: «تو هم هزینه کردی، محتوا ساختی، ولی هنوز فروشی اتفاق نیفتاده؟»'));
+  app.append(head, help);
+  const list = h('div', { class: 'card mlist' });
+  C.MIRROR.forEach(([q, hint, part], i) => {
+    const k = i + 1;
+    const row = h('div', { class: 'mrow' });
+    const draw = () => {
+      const v = s.mirror[k];
+      row.className = 'mrow' + (v ? ' a-' + v : '');
+      row.innerHTML = '';
+      row.append(h('div', { class: 'mq' }, h('span', { class: 'mnum' }, C.fa(k)), h('div', null, h('b', null, q),
+        hint ? h('div', { class: 'mut sm' }, hint) : null, part ? h('span', { class: 'mpart' }, PART_LABEL[part]) : null)),
+        h('div', { class: 'mbtns' }, [['y', '✅ بله'], ['h', '➖ نصفه'], ['n', '❌ نه']].map(([x, l]) => h('button', { class: v === x ? 'on' : '', onclick: () => {
+          if (s.mirror[k] === x) delete s.mirror[k]; else s.mirror[k] = x;
+          touch(); draw(); drawHead(); const t = $('.ctabs .on'); const m = C.mirrorScore(s); if (t) t.textContent = '🪞 آینه' + (m.answered ? ' ' + fmtScore(m.score) + '/' + C.fa(m.total) : '');
+        } }, l))));
+    };
+    draw(); list.append(row);
+  });
+  drawHead();
+  app.append(list);
+  if (C.mirrorScore(s).answered) app.append(h('button', { class: 'btn sec', style: { marginBottom: '12px' }, onclick: () => {
+    const before = Object.assign({}, s.mirror); s.mirror = {}; touch(); drawEditorPage(); toast('جواب‌ها پاک شد', () => { s.mirror = before; touch(); drawEditorPage(); });
+  } }, 'از اول'));
 }
 function setTab(t) { commit(); leaveEditor(); tab = t; window.scrollTo(0, 0); drawEditorPage(); }
 function touch() { cur.updated = Date.now(); save(); }
@@ -1312,7 +1361,8 @@ function buildInfo(app) {
   const notes = autoGrow(h('textarea', { rows: 3, placeholder: 'لوکیشن، وسایل لازم، لباس، موزیک، نکته‌های ضبط…' }, s.notes));
   notes.addEventListener('input', () => { s.notes = notes.value; touch(); });
   app.append(field('عنوان', title), field('مشتری', client), whoF,
-    field('وضعیت', chipRow(C.STATUS.map(x => [x.k, x.label]), () => s.status, v => { s.status = v; })),
+    field('وضعیت', chipRow(C.STATUS.map(x => [x.k, x.label]), () => s.status, v => { s.status = v;
+      if (v === 'ready' && s.mode === 'beats' && C.mirrorScore(s).answered < C.MIRROR.length) toast('یادآوری: چک‌لیست 🪞 آینه هنوز کامل نیست', () => setTab('mirror'), 'باز کن'); })),
     field('نظر و اصلاحیه‌های مشتری', feedback),
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
     field('موعد تحویل / انتشار', datePicker(s.due, v => { s.due = v; touch(); })),

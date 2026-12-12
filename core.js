@@ -53,7 +53,7 @@
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', personId: '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
-      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], imgs: [], stats: {}, created: now, updated: now,
+      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], mirror: {}, imgs: [], stats: {}, created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
   const beatHas = b => !!b.text.trim();
@@ -112,6 +112,8 @@
     o.imgs = cleanImgs(src.imgs);
     o.stats = cleanStats(src.stats);
     o.archived = !!src.archived;
+    const mi = src.mirror && typeof src.mirror === 'object' ? src.mirror : {};
+    o.mirror = {}; MIRROR.forEach((q, i) => { if (mi[i + 1] in MIRROR_V) o.mirror[i + 1] = mi[i + 1]; });
     delete o.template;
     // سناریوهای قدیمی: اگر فیلم‌نامه‌شان متن دارد همان می‌ماند، وگرنه سه‌بخشی می‌شوند
     if (src.mode !== 'film' && src.mode !== 'beats') o.mode = o.blocks.some(b => b.x.trim()) ? 'film' : 'beats';
@@ -128,6 +130,31 @@
     { k: 'look', label: 'رنگ‌ها، فونت و ظاهر', ph: 'مثلاً: سفید و طلایی، لوگو گوشه‌ی پایین' },
     { k: 'info', label: 'اطلاعات ثابت (برای کپشن)', ph: 'آدرس، شماره‌ی تماس، سایت، ساعت کاری…' },
   ];
+  /* ---------- چک‌لیست آینه: ۱۶ سؤال کیفیت سناریو [سؤال، توضیح، بخش مربوط] ---------- */
+  const MIRROR = [
+    ['آیا محصولت مشکل واقعی مخاطب رو نشونه گرفته؟', 'یا فقط داری چیزی می‌فروشی که خودت فکر می‌کنی لازمه؟', 'hook'],
+    ['آیا حس و حال مخاطب رو قبل از استفاده از محصولت نشون دادی؟', 'مثلاً گیجی، سردرگمی، استرس، خستگی، تنهایی…', 'hook'],
+    ['آیا تغییری که بعد از محصولت توی زندگی یا حال مخاطب ایجاد می‌شه رو به‌وضوح نشون دادی؟', '', 'body'],
+    ['آیا شخصیت مخاطب توی سناریو حضور داره یا فقط داری براش حرف می‌زنی؟', '', 'body'],
+    ['آیا سناریو طوریه که انگار مخاطب داره خودش رو توی اون موقعیت تصور می‌کنه؟', '', 'body'],
+    ['آیا روایت، به‌جای تعریف ویژگی محصول، یه وضعیت یا داستان ملموس ساخته؟', 'یعنی اول حس ساختی، بعد از محصول حرف زدی', 'body'],
+    ['آیا مخاطب حس می‌کنه این برند باهوشه و نیازش رو قبل از خودش فهمیده؟', '', 'body'],
+    ['آیا تصویر نهایی حس برد، آرامش یا اطمینان می‌سازه؟', 'یا صرفاً یه پایان خنثی داره؟', 'cta'],
+    ['آیا مخاطب تصور درستی از «هزینه‌ی واقعی نداشتن محصولت» داره؟', 'براش روشن شده که نخریدن ضرر بزرگ‌تری داره؟', 'body'],
+    ['آیا تفاوت قبل و بعد از محصولت درک‌پذیره؟', 'مثلاً با مقایسه‌ی تصویری، یا حس و حال متفاوت در دو صحنه', 'body'],
+    ['آیا مخاطب می‌دونه چرا باید «الان» بخره، نه بعداً؟', '', 'cta'],
+    ['آیا داستان پشت برندت گفته شده؟', 'حتی در حد یه جمله یا فلش‌بک کوتاه', 'body'],
+    ['آیا مخاطب حس می‌کنه شبیه خودش داره حرف می‌زنه؟', 'نه رسمی و تبلیغاتی؛ انسانی و خودمونی', ''],
+    ['آیا محصولت حس «برد» به مخاطب می‌ده؟', 'برد در زمان، هزینه، تصمیم‌گیری، عزت‌نفس، جایگاه اجتماعی و…', 'cta'],
+    ['آیا از شک مشتری به نفع سناریو استفاده شده؟', 'مثلاً با قبل و بعد، جواب مستقیم به تردید، نشون دادن مقایسه', 'body'],
+    ['آیا از اتفاقات روز یا ترندها استفاده شده؟', 'چالش‌های فصل، دغدغه‌های اقتصادی، مسائل اجتماعی، سبک زندگی روز', ''],
+  ];
+  const MIRROR_V = { y: 1, h: 0.5, n: 0 };
+  function mirrorScore(sc) {
+    const m = (sc && sc.mirror) || {}; let score = 0, answered = 0;
+    MIRROR.forEach((q, i) => { const v = m[i + 1]; if (v in MIRROR_V) { answered++; score += MIRROR_V[v]; } });
+    return { score, answered, total: MIRROR.length };
+  }
   /* ---------- بریف: سؤال‌های اول همکاری با هر مشتری ---------- */
   const BRIEF = [
     'لطفاً شرکت/سازمان خود را معرفی کنید و درباره‌ی خدمات و محصولاتی که ارائه می‌کنید، توضیحاتی ارائه بدهید. (منابع موجود، دفتر کار، نیروی انسانی و…)',
@@ -852,7 +879,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
