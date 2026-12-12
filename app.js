@@ -170,6 +170,7 @@ function route() {
   window.scrollTo(0, 0);
   if (location.hash === '#/me') return viewMe();
   if (location.hash === '#/bank') return viewBank();
+  if (location.hash === '#/ideas') return viewIdeas();
   if (m && m[1] === 'c' && (getClient(m[2]) || m[2] === 'none')) return viewClient(m[2]);
   if (m && m[1] === 's' && getScript(m[2])) return viewEditor(getScript(m[2]));
   viewHome();
@@ -210,10 +211,6 @@ function viewHome() {
       : h('div', { class: 'empty' }, 'چیزی پیدا نشد.')));
   }
 
-  body.append(meCard());
-  body.append(ideaBox());
-  body.append(weekPlan());
-
   body.append(h('h2', null, 'مشتری‌ها'));
   if (!S.clients.length) body.append(h('div', { class: 'empty' }, 'هنوز مشتری‌ای نداری.'));
   for (const c of S.clients) {
@@ -233,7 +230,19 @@ function viewHome() {
       h('div', { class: 'm' }, h('b', null, 'بدون مشتری'), h('span', null, C.fa(orphans.length) + ' سناریو')), h('span', { class: 'chev' }, '‹')));
   }
   body.append(h('button', { class: 'add', onclick: () => editClient(null) }, '+ مشتری تازه'));
+  body.append(quickRow());
+  body.append(meCard());
+  body.append(ideaBox(3));
+  body.append(weekPlan());
   draw();
+}
+/* میان‌بُرهای صفحه‌ی اول */
+function quickRow() {
+  const q = (ic, label, sub, fn) => h('button', { class: 'qbtn', onclick: fn }, h('i', null, ic), h('b', null, label), sub ? h('span', null, sub) : null);
+  const nh = S.bank.filter(x => x.kind === 'hook').length, nc = S.bank.length - nh;
+  return h('div', { class: 'qrow' },
+    q('📚', 'بانک قلاب و CTA', C.fa(nh) + ' قلاب · ' + C.fa(nc) + ' دعوت', () => go('#/bank')),
+    q('💡', 'همه‌ی ایده‌ها', C.fa(S.ideas.length) + ' ایده', () => go('#/ideas')));
 }
 
 /* ================= یادداشت شخصی: کارهای روزمره و یادداشت‌های خودم ================= */
@@ -398,17 +407,26 @@ function myNoteSheet(n) {
 }
 
 /* ---------- صندوق ایده: بنویس، بعداً به مشتری بفرست ---------- */
-function ideaBox() {
+function ideaBox(limit) {
   const box = h('div');
   const list = S.ideas.slice().sort((a, b) => b.created - a.created);
-  box.append(h('h2', null, '💡 صندوق ایده' + (list.length ? ' · ' + C.fa(list.length) : '')));
+  box.append(h('h2', { class: 'hrow' }, h('span', null, '💡 صندوق ایده' + (list.length ? ' · ' + C.fa(list.length) : '')),
+    limit && list.length > limit ? h('button', { class: 'hlink', onclick: () => go('#/ideas') }, 'همه ‹') : null));
   box.append(h('button', { class: 'add idea-add', onclick: () => ideaSheet(null) }, '+ ایده‌ی تازه'));
   const nums = cardNums(S.ideas);
-  doneLast(list).forEach(n => box.append(h('div', { class: 'ncard idea' + (n.done ? ' cdone' : ''), onclick: () => ideaSheet(n) },
+  const shown = doneLast(list), cut = limit ? shown.filter(n => !n.done).slice(0, limit) : shown;
+  cut.forEach(n => box.append(h('div', { class: 'ncard idea' + (n.done ? ' cdone' : ''), onclick: () => ideaSheet(n) },
     cardHead(n, nums.get(n), noteDate(n.created) + tickInfo(n.text)),
     noteBody(n, 6), thumbsRow(n.imgs),
     h('div', { class: 'isend' }, 'بفرست برای مشتری ‹'))));
+  if (limit && shown.length > cut.length) box.append(h('button', { class: 'add idea-more', onclick: () => go('#/ideas') }, 'دیدن همه‌ی ' + C.fa(shown.length) + ' ایده ‹'));
   return box;
+}
+function viewIdeas() {
+  const app = $('#app'); app.innerHTML = '';
+  app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'), h('h1', null, '💡 صندوق ایده')));
+  const box = ideaBox(0); box.firstChild.remove(); app.append(box);
+  if (!S.ideas.length) app.append(h('div', { class: 'empty' }, 'هنوز ایده‌ای ننوشتی.'));
 }
 function ideaSheet(n) {
   sheet(n ? 'ایده' : 'ایده‌ی تازه', (b, close) => {
