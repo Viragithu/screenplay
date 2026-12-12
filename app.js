@@ -963,6 +963,21 @@ function buildPeople(app, c) {
     h('button', { class: 'btn', onclick: () => personSheet(c, null) }, '+ شخص تازه'),
     h('button', { class: 'btn sec', onclick: () => peoplePaste(c) }, '📥 چسباندن فهرست')));
   const ps = peopleOf(c.id);
+  const sug = (window.SUGGEST_PEOPLE || []).find(x => x.match.test(c.name));
+  if (sug) {
+    const norm = x => x.replace(/\s+/g, ' ').trim();
+    const miss = C.parsePeople(sug.text).filter(f => !ps.some(p => norm(p.name) === norm(f.name)));
+    if (miss.length && !(S.settings.sugHidden || []).includes(c.id + ':' + sug.source)) app.append(h('div', { class: 'card sugcard' },
+      h('b', null, '✨ ' + C.fa(miss.length) + ' نفر از ' + sug.source + ' پیدا شد'),
+      h('div', { class: 'mut sm' }, miss.map(f => f.name).join('، ')),
+      h('div', { class: 'btns', style: { marginTop: '10px' } },
+        h('button', { class: 'btn', onclick: () => {
+          const added = miss.map(f => { const p = C.newPerson(c.id, f.name); C.PERSON.forEach(x => { p[x.k] = f[x.k]; }); return p; });
+          S.people.push(...added); save(); route();
+          toast(C.fa(added.length) + ' نفر اضافه شد', () => { S.people = S.people.filter(p => !added.includes(p)); save(); route(); });
+        } }, 'افزودن همه'),
+        h('button', { class: 'btn sec', onclick: () => { S.settings.sugHidden = (S.settings.sugHidden || []).concat(c.id + ':' + sug.source); save(); route(); } }, 'نه، لازم نیست'))));
+  }
   if (!ps.length) { app.append(h('div', { class: 'empty' }, 'هنوز کسی برای ' + c.name + ' تعریف نکردی.', h('br'), 'مثلاً پزشک‌های کلینیک: تخصص، دانشگاه، سابقه، دوره‌ها… بعد سناریو و یادداشت هر نفر جدا جمع می‌شه.')); return; }
   app.append(h('div', { class: 'card list' }, ps.map(p => {
     const ns = S.scripts.filter(s => s.personId === p.id).length, nn = S.notes.filter(n => n.personId === p.id).length;
