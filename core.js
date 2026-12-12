@@ -52,7 +52,7 @@
   const simpleBeats = () => PARTS.map(newBeat);
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
-    return { id: uid(), clientId: clientId || '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
+    return { id: uid(), clientId: clientId || '', personId: '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
       author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], imgs: [], stats: {}, created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
@@ -101,7 +101,7 @@
   function cleanScript(s) {
     const src = s && typeof s === 'object' ? s : {};
     const o = Object.assign(newScript(), src);
-    for (const k of ['clientId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
+    for (const k of ['clientId', 'personId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
     o.checklist = (Array.isArray(src.checklist) ? src.checklist : []).filter(x => x && typeof x === 'object' && String(x.text || '').trim())
       .map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done }));
     if (!o.title.trim()) o.title = 'سناریوی بی‌نام';
@@ -128,6 +128,24 @@
     { k: 'look', label: 'رنگ‌ها، فونت و ظاهر', ph: 'مثلاً: سفید و طلایی، لوگو گوشه‌ی پایین' },
     { k: 'info', label: 'اطلاعات ثابت (برای کپشن)', ph: 'آدرس، شماره‌ی تماس، سایت، ساعت کاری…' },
   ];
+  /* ---------- افراد هر مشتری (مثلاً پزشک‌های یک کلینیک) ---------- */
+  const PERSON = [
+    { k: 'role', label: 'تخصص یا سمت', ph: 'مثلاً: متخصص پوست و مو' },
+    { k: 'uni', label: 'دانشگاه و مدرک', ph: 'مثلاً: دکترای پزشکی دانشگاه تهران، تخصص از شهید بهشتی' },
+    { k: 'years', label: 'سابقه‌ی کار', ph: 'مثلاً: ۱۲ سال' },
+    { k: 'courses', label: 'دوره‌ها و گواهی‌ها', ph: 'هر دوره یک خط' },
+    { k: 'services', label: 'خدمات و کارهای اصلی', ph: 'مثلاً: لیزر، بوتاکس، فیلر' },
+    { k: 'info', label: 'اطلاعات دیگر', ph: 'شخصیت جلوی دوربین، روزهای حضور، پیج شخصی، منبع اطلاعات (مثلاً سایت کلینیک)…' },
+  ];
+  function newPerson(clientId, name) { const now = Date.now(); const o = { id: uid(), clientId: clientId || '', name: name || '', imgs: [], created: now, updated: now }; for (const f of PERSON) o[f.k] = ''; return o; }
+  function cleanPerson(n) {
+    const src = n && typeof n === 'object' ? n : {};
+    const o = newPerson();
+    o.id = String(src.id || uid()); o.clientId = String(src.clientId || ''); o.name = String(src.name == null ? '' : src.name).trim();
+    for (const f of PERSON) o[f.k] = String(src[f.k] == null ? '' : src[f.k]);
+    o.imgs = cleanImgs(src.imgs); o.created = +src.created || Date.now(); o.updated = +src.updated || o.created;
+    return o;
+  }
   const hasBrand = c => !!c && BRAND.some(f => (c.brand[f.k] || '').trim());
   /* ---------- سهمیه‌ی ماهانه: محتوای هر ماه بر اساس موعد (بی‌موعدها: ماه ساخته شدن) ---------- */
   const monthOf = (sc, now) => (sc.due || todayJ(sc.created)).slice(0, 7);
@@ -154,11 +172,11 @@
   /* عکس‌ها: فقط شناسه و توضیح اینجا؛ خود عکس در IndexedDB */
   const cleanImgs = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === 'object' && x.id).map(x => ({ id: String(x.id), cap: String(x.cap == null ? '' : x.cap) }));
   const hasBody = n => !!(n.text.trim() || n.imgs.length);
-  const allImgIds = st => [].concat(st.scripts || [], st.notes || [], st.ideas || [], st.myNotes || []).flatMap(x => x.imgs || []).map(x => x.id);
+  const allImgIds = st => [].concat(st.scripts || [], st.notes || [], st.ideas || [], st.myNotes || [], st.people || []).flatMap(x => x.imgs || []).map(x => x.id);
   function newNote(clientId, text) { const now = Date.now(); return { id: uid(), clientId: clientId || '', text: text || '', imgs: [], created: now, updated: now }; }
   function cleanNote(n) {
     const o = Object.assign(newNote(), n && typeof n === 'object' ? n : {});
-    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done; o.imgs = cleanImgs(o.imgs);
+    o.id = String(o.id || uid()); o.clientId = String(o.clientId || ''); o.personId = String(o.personId || ''); o.text = String(o.text == null ? '' : o.text); o.done = !!o.done; o.imgs = cleanImgs(o.imgs);
     o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
     return o;
   }
@@ -250,6 +268,7 @@
     s.ideas = (Array.isArray(s.ideas) ? s.ideas : []).map(cleanIdea).filter(hasBody);
     s.todos = (Array.isArray(s.todos) ? s.todos : []).map(cleanTodo).filter(n => n.text);
     s.myNotes = (Array.isArray(s.myNotes) ? s.myNotes : []).map(cleanIdea).filter(hasBody);
+    s.people = (Array.isArray(s.people) ? s.people : []).map(cleanPerson).filter(n => n.name);
     s.goals = (Array.isArray(s.goals) ? s.goals : []).map(cleanGoal).filter(n => n.text);
     s.templates = (Array.isArray(s.templates) ? s.templates : []).map(cleanTemplate).filter(t => t.parts.length);
     s.bank = Array.isArray(s.bank) ? s.bank.map(cleanBank).filter(n => n.text) : seedBank();
@@ -264,6 +283,9 @@
     for (const sc of s.scripts) if (sc.clientId && !ids.has(sc.clientId)) sc.clientId = '';
     s.notes = s.notes.filter(n => ids.has(n.clientId));
     s.goals = s.goals.filter(n => ids.has(n.clientId));
+    s.people = s.people.filter(n => ids.has(n.clientId));
+    const pc = new Map(s.people.map(p => [p.id, p.clientId]));
+    for (const x of s.scripts.concat(s.notes)) if (x.personId && pc.get(x.personId) !== x.clientId) x.personId = '';
     s.settings = Object.assign({ fs: 17 }, s.settings || {});
     s.v = 1;
     return s;
@@ -292,6 +314,7 @@
     mergeList(st.todos, m.todos);
     mergeList(st.myNotes, m.myNotes);
     mergeList(st.goals, m.goals);
+    mergeList(st.people, m.people);
     if (Array.isArray(data.bank)) mergeList(st.bank, m.bank);
     mergeList(st.templates, m.templates);
     for (const s of m.scripts) {
@@ -772,7 +795,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);

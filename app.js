@@ -150,6 +150,20 @@ const tickInfo = text => { const st = C.listStats(text); return st.total ? ' · 
 
 const getScript = id => S.scripts.find(s => s.id === id);
 const getClient = id => S.clients.find(c => c.id === id);
+const getPerson = id => id ? S.people.find(p => p.id === id) : null;
+const peopleOf = cid => S.people.filter(p => p.clientId === cid).sort((a, b) => a.created - b.created);
+/* انتخاب شخص (اختیاری) از افراد یک مشتری */
+function personChips(cid, get, set) {
+  const row = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+  const draw = () => {
+    row.innerHTML = '';
+    const ps = peopleOf(cid);
+    row.style.display = ps.length ? '' : 'none';
+    row.append(h('button', { class: 'chip' + (!get() ? ' on' : ''), onclick: () => { set(''); draw(); } }, 'عمومی'));
+    ps.forEach(p => row.append(h('button', { class: 'chip' + (get() === p.id ? ' on' : ''), onclick: () => { set(p.id); draw(); } }, '👤 ' + p.name)));
+  };
+  draw(); row.redraw = draw; return row;
+}
 const statusLabel = k => (C.STATUS.find(x => x.k === k) || C.STATUS[0]).label;
 const isOpen = s => s.status !== 'shot' && s.status !== 'done';
 const initial = n => (n.replace(/^(دکتر|دکتـر|کلینیک|مطب|شرکت|فروشگاه|گروه)\s+/, '').trim()[0] || '؟');
@@ -165,7 +179,7 @@ function statusPills(s) {
 /* ---------- مسیر صفحه‌ها (#/ ، #/c/ID ، #/s/ID) ---------- */
 function route() {
   if (tpClose) tpClose();
-  const m = location.hash.match(/^#\/(c|s)\/(.+)$/);
+  const m = location.hash.match(/^#\/(c|s|p)\/(.+)$/);
   leaveEditor();
   window.scrollTo(0, 0);
   if (location.hash === '#/me') return viewMe();
@@ -173,6 +187,7 @@ function route() {
   if (location.hash === '#/ideas') return viewIdeas();
   if (m && m[1] === 'c' && (getClient(m[2]) || m[2] === 'none')) return viewClient(m[2]);
   if (m && m[1] === 's' && getScript(m[2])) return viewEditor(getScript(m[2]));
+  if (m && m[1] === 'p' && getPerson(m[2])) return viewPerson(getPerson(m[2]));
   viewHome();
 }
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -490,25 +505,30 @@ function ideaSheet(n) {
       setTimeout(() => ta.focus(), 250);
       return saver;
     }
-    let cid = '';
+    let cid = '', pid = '';
     const chips = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
+    const whoBox = h('div', { class: 'field', style: { display: 'none', marginTop: '4px' } });
     const actions = h('div', { class: 'btns', style: { marginTop: '4px' } });
     const drawChips = () => {
       chips.innerHTML = '';
-      S.clients.forEach(c => chips.append(h('button', { class: 'chip' + (cid === c.id ? ' on' : ''), onclick: () => { cid = c.id; drawChips(); } },
+      S.clients.forEach(c => chips.append(h('button', { class: 'chip' + (cid === c.id ? ' on' : ''), onclick: () => { if (cid !== c.id) pid = ''; cid = c.id; drawChips(); } },
         h('span', { class: 'dot', style: { background: c.color, marginLeft: '6px' } }), c.name)));
       actions.style.display = cid ? '' : 'none';
+      whoBox.innerHTML = '';
+      whoBox.style.display = cid && peopleOf(cid).length ? '' : 'none';
+      if (cid) whoBox.append(h('label', null, 'برای کدوم شخص؟ (اختیاری)'), personChips(cid, () => pid, v => { pid = v; }));
     };
     const move = asScript => {
       const t = ta.value.trim() || (n.imgs.length ? 'ایده‌ی عکس‌دار' : ''); if (!t || !cid) return;
       const c = getClient(cid);
       gone = true; S.ideas = S.ideas.filter(x => x !== n);
-      if (asScript) { const sc = C.scriptFromIdea(t, cid); sc.imgs = n.imgs; S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + c.name); }
-      else { const nn = C.newNote(cid, t); nn.imgs = n.imgs; S.notes.push(nn); save(); close(); route(); toast('به یادداشت‌های ' + c.name + ' رفت'); }
+      const p = getPerson(pid), who = p ? p.name : c.name;
+      if (asScript) { const sc = C.scriptFromIdea(t, cid); sc.imgs = n.imgs; sc.personId = pid; S.scripts.push(sc); save(); close(); go('#/s/' + sc.id); toast('سناریو ساخته شد برای ' + who); }
+      else { const nn = C.newNote(cid, t); nn.imgs = n.imgs; nn.personId = pid; S.notes.push(nn); save(); close(); route(); toast('به یادداشت‌های ' + who + ' رفت'); }
     };
     actions.append(h('button', { class: 'btn', onclick: () => move(true) }, 'سناریوی تازه'), h('button', { class: 'btn sec', onclick: () => move(false) }, 'یادداشت'));
     drawChips();
-    b.append(h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', null, 'بفرست برای مشتری'), chips), actions);
+    b.append(h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', null, 'بفرست برای مشتری'), chips), whoBox, actions);
     b.append(h('div', { class: 'btns', style: { marginTop: '14px' } },
       h('button', { class: 'btn sec', onclick: () => close() }, 'ذخیره و بستن'),
       h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
@@ -687,7 +707,7 @@ function scriptRow(s, showClient) {
   return h('div', { class: 'it', onclick: () => go('#/s/' + s.id) },
     showClient && c ? h('span', { class: 'dot', style: { background: c.color } }) : null,
     h('div', { class: 'm' }, h('b', null, s.title),
-      h('div', { class: 'sub' }, showClient && c ? h('span', null, c.name + ' ·') : null, h('span', null, s.kind), ...statusPills(s),
+      h('div', { class: 'sub' }, showClient && c ? h('span', null, c.name + ' ·') : null, getPerson(s.personId) ? h('span', null, '👤 ' + getPerson(s.personId).name + ' ·') : null, h('span', null, s.kind), ...statusPills(s),
         s.checklist.length ? h('span', null, '· ☑ ' + C.fa(s.checklist.filter(x => x.done).length) + '/' + C.fa(s.checklist.length)) : null,
         h('span', null, '· ' + C.relTime(s.updated)), lines ? null : h('span', null, '· خالی'))),
     h('span', { class: 'chev' }, '‹'));
@@ -772,6 +792,8 @@ function deleteClient(c) {
       S.clients.splice(ci, 1);
       S.notes = S.notes.filter(n => n.clientId !== c.id);
       const goals = S.goals.filter(n => n.clientId === c.id); S.goals = S.goals.filter(n => n.clientId !== c.id);
+      const people = peopleOf(c.id), pLinks = mine.filter(s => s.personId).map(s => [s, s.personId]);
+      S.people = S.people.filter(p => p.clientId !== c.id); mine.forEach(s => { s.personId = ''; });
       if (keep) {
         mine.forEach(s => { s.clientId = ''; });
         notes.forEach(n => { const i = C.newIdea(c.name + ': ' + n.text); i.created = n.created; madeIdeas.push(i); S.ideas.push(i); });
@@ -783,6 +805,7 @@ function deleteClient(c) {
         mine.forEach(s => { s.clientId = c.id; if (!S.scripts.includes(s)) S.scripts.push(s); });
         notes.forEach(n => { if (!S.notes.includes(n)) S.notes.push(n); });
         goals.forEach(n => { if (!S.goals.includes(n)) S.goals.push(n); });
+        people.forEach(p => { if (!S.people.includes(p)) S.people.push(p); }); pLinks.forEach(([s, id]) => { s.personId = id; });
         S.ideas = S.ideas.filter(i => !madeIdeas.includes(i));
         save(); route();
       });
@@ -808,11 +831,12 @@ function viewClient(id) {
     const tabB = (k, label) => h('button', { class: t === k ? 'on' : '', onclick: () => { clientTab[id] = k; viewClient(id); } }, label);
     const g = S.goals.filter(x => x.clientId === c.id), gOpen = g.filter(x => !x.done).length;
     const tabs = h('div', { class: 'ctabs' }, tabB('scripts', 'سناریوها ' + C.fa(mine.length)), tabB('cal', 'تقویم'), tabB('notes', 'یادداشت‌ها ' + C.fa(nNotes)),
-      tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brand', 'برند'));
+      tabB('people', '👤 افراد' + (peopleOf(c.id).length ? ' ' + C.fa(peopleOf(c.id).length) : '')), tabB('goals', '🎯 هدف‌ها' + (g.length ? ' ' + C.fa(gOpen) : '')), tabB('brand', 'برند'));
     app.append(tabs);
     requestAnimationFrame(() => { const on = tabs.querySelector('.on'); if (on) tabs.scrollLeft += on.getBoundingClientRect().left - tabs.getBoundingClientRect().left - tabs.clientWidth / 2 + on.clientWidth / 2; });
     if (t === 'notes') { buildNotes(app, c); return; }
     if (t === 'goals') { buildGoals(app, c); return; }
+    if (t === 'people') { buildPeople(app, c); return; }
     if (t === 'brand') { buildBrand(app, c); return; }
     if (t === 'cal') { buildCalendar(app, c); return; }
   }
@@ -837,6 +861,78 @@ function viewClient(id) {
   } }, '📦 بایگانی منتشرشده‌های بالای یک ماه (' + C.fa(oldDone.length) + ')'));
   app.append(shown.length ? h('div', { class: 'card list' }, shown.map(s => scriptRow(s, false)))
     : h('div', { class: 'empty' }, mine.length ? 'سناریویی با این وضعیت نیست.' : 'هنوز سناریویی برای ' + (c ? c.name : 'این بخش') + ' ننوشته‌ای.'));
+}
+/* ---------- افراد هر مشتری (مثلاً پزشک‌های کلینیک) ---------- */
+function buildPeople(app, c) {
+  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => personSheet(c, null) }, '+ شخص تازه (مثلاً یک پزشک)'));
+  const ps = peopleOf(c.id);
+  if (!ps.length) { app.append(h('div', { class: 'empty' }, 'هنوز کسی برای ' + c.name + ' تعریف نکردی.', h('br'), 'مثلاً پزشک‌های کلینیک: تخصص، دانشگاه، سابقه، دوره‌ها… بعد سناریو و یادداشت هر نفر جدا جمع می‌شه.')); return; }
+  app.append(h('div', { class: 'card list' }, ps.map(p => {
+    const ns = S.scripts.filter(s => s.personId === p.id).length, nn = S.notes.filter(n => n.personId === p.id).length;
+    const filled = C.PERSON.filter(f => p[f.k].trim()).length;
+    return h('div', { class: 'it', onclick: () => go('#/p/' + p.id) },
+      h('div', { class: 'av sm', style: { background: c.color } }, initial(p.name)),
+      h('div', { class: 'm' }, h('b', null, p.name), h('div', { class: 'sub' }, p.role.trim() ? h('span', null, p.role.trim().split('\n')[0]) : null,
+        h('span', null, (p.role.trim() ? '· ' : '') + C.fa(ns) + ' سناریو · ' + C.fa(nn) + ' یادداشت'), filled < C.PERSON.length ? h('span', { class: 'pill' }, 'پرونده ' + C.fa(filled) + '/' + C.fa(C.PERSON.length)) : null)),
+      h('span', { class: 'chev' }, '‹'));
+  })));
+}
+function viewPerson(p) {
+  const c = getClient(p.clientId);
+  const app = $('#app'); app.innerHTML = '';
+  app.append(h('div', { class: 'bar' }, ib('back', () => back('#/c/' + c.id), 'برگشت'),
+    h('div', { class: 'av', style: { background: c.color, width: '36px', height: '36px', fontSize: '16px', borderRadius: '11px' } }, initial(p.name)),
+    h('h1', null, p.name), ib('edit', () => personSheet(c, p), 'ویرایش')));
+  app.append(h('div', { class: 'handle' }, c.name + (p.role.trim() ? ' · ' + p.role.trim().split('\n')[0] : '')));
+  const rows = C.PERSON.filter(f => f.k !== 'role' && p[f.k].trim());
+  const empty = C.PERSON.filter(f => !p[f.k].trim());
+  app.append(h('div', { class: 'card pcard', onclick: () => personSheet(c, p) },
+    rows.length ? rows.map(f => h('div', { class: 'prow' }, h('span', null, f.label), h('div', null, p[f.k].trim()))) : null,
+    empty.length ? h('div', { class: 'mut sm' }, '✏️ هنوز خالی: ' + empty.map(f => f.label).join('، ')) : null,
+    thumbsRow(p.imgs)));
+  app.append(h('div', { class: 'btns', style: { marginBottom: '6px' } },
+    h('button', { class: 'btn', onclick: () => newScriptSheet(c.id, '', p.id) }, '+ سناریو'),
+    h('button', { class: 'btn sec', onclick: () => noteSheet(c, null, p.id) }, '+ یادداشت')));
+  const sc = S.scripts.filter(s => s.personId === p.id).sort((a, b) => b.updated - a.updated);
+  app.append(h('h2', null, '🎬 سناریوها', h('span', { class: 'hcnt' }, C.fa(sc.length))));
+  app.append(sc.length ? h('div', { class: 'card list' }, sc.map(s => scriptRow(s, false))) : h('div', { class: 'card empty', style: { padding: '14px' } }, 'هنوز سناریویی برای ' + p.name + ' ننوشتی.'));
+  const ns = S.notes.filter(n => n.personId === p.id).sort((a, b) => b.created - a.created);
+  app.append(h('h2', null, '📝 یادداشت‌ها', h('span', { class: 'hcnt' }, C.fa(ns.length))));
+  if (ns.length) noteCards(app, c, ns, cardNums(S.notes.filter(n => n.clientId === c.id)), false);
+  else app.append(h('div', { class: 'card empty', style: { padding: '14px' } }, 'یادداشتی نیست. ایده‌ها رو هم می‌تونی از صندوق ایده برای ' + p.name + ' بفرستی.'));
+}
+function personSheet(c, p) {
+  sheet(p ? p.name : 'شخص تازه', (b, close) => {
+    const name = h('input', { placeholder: 'نام، مثلاً: دکتر مهسا صالحی', value: p ? p.name : '' });
+    const tas = {};
+    b.append(field('نام', name));
+    for (const f of C.PERSON) {
+      const ta = autoGrow(h('textarea', { rows: f.k === 'courses' || f.k === 'info' ? 3 : 1, placeholder: f.ph }, p ? p[f.k] : ''));
+      tas[f.k] = ta; b.append(field(f.label, ta));
+    }
+    const pics = p ? p.imgs : [];
+    b.append(h('div', { class: 'field' }, h('label', null, 'عکس (اختیاری)'), imgStrip(pics, () => { if (p) { p.updated = Date.now(); save(); } })));
+    let gone = false, item = p;
+    b.append(h('button', { class: 'btn', onclick: () => { if (!name.value.trim()) { name.focus(); toast('اول نام رو بنویس'); return; } close(); } }, 'ذخیره'));
+    if (p) b.append(h('div', { style: { height: '8px' } }), h('button', { class: 'btn sec', style: { color: 'var(--bad)' }, onclick: () => {
+      gone = true;
+      const i = S.people.indexOf(p), links = S.scripts.concat(S.notes).filter(x => x.personId === p.id);
+      S.people.splice(i, 1); links.forEach(x => { x.personId = ''; }); save(); close(); go('#/c/' + c.id);
+      toast('«' + p.name + '» حذف شد؛ سناریو و یادداشت‌هاش موندن', () => { if (!S.people.includes(p)) S.people.splice(Math.min(i, S.people.length), 0, p); links.forEach(x => { x.personId = p.id; }); save(); route(); });
+    } }, 'حذف این شخص'));
+    else setTimeout(() => name.focus(), 250);
+    return bg => {
+      const nm = name.value.trim();
+      if (gone || !nm) return;
+      let changed = false;
+      if (!item) { item = C.newPerson(c.id, nm); item.imgs = pics; S.people.push(item); changed = true; }
+      if (item.name !== nm) { item.name = nm; changed = true; }
+      for (const f of C.PERSON) { const v = tas[f.k].value.trim(); if (item[f.k] !== v) { item[f.k] = v; changed = true; } }
+      if (!changed) return;
+      item.updated = Date.now(); save();
+      if (!bg) { route(); toast(p ? 'ذخیره شد' : '«' + nm + '» اضافه شد'); }
+    };
+  });
 }
 /* ---------- هدف‌های هر مشتری: لیست تیک‌دار، با موعد اختیاری ---------- */
 function buildGoals(app, c) {
@@ -927,13 +1023,22 @@ function daySheet(c, ds) {
 }
 
 /* ---------- یادداشت‌ها: هر کدام یک کارت جدا ---------- */
+const notePerson = {};
 function buildNotes(app, c) {
-  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => noteSheet(c, null) }, '+ یادداشت تازه'));
-  const list = S.notes.filter(n => n.clientId === c.id).sort((a, b) => b.created - a.created);
-  if (!list.length) { app.append(h('div', { class: 'empty' }, 'هنوز یادداشتی برای ' + c.name + ' ننوشته‌ای.', h('br'), 'ایده‌ها، حرف‌های جلسه، لحن برند، کارهایی که باید یادت بمونه…')); return; }
-  const nums = cardNums(list);
+  const ps = peopleOf(c.id);
+  let pf = notePerson[c.id] || '';
+  if (pf && pf !== '-' && !getPerson(pf)) pf = notePerson[c.id] = '';
+  app.append(h('button', { class: 'btn', style: { marginBottom: '12px' }, onclick: () => noteSheet(c, null, pf && pf !== '-' ? pf : '') }, '+ یادداشت تازه'));
+  const all = S.notes.filter(n => n.clientId === c.id);
+  if (ps.length) app.append(h('div', { class: 'chips' }, [['', 'همه'], ['-', 'عمومی']].concat(ps.map(p => [p.id, '👤 ' + p.name])).map(([k, l]) =>
+    h('button', { class: 'chip' + (pf === k ? ' on' : ''), onclick: () => { notePerson[c.id] = k; viewClient(c.id); } }, l + ' ' + C.fa(all.filter(n => !k || (k === '-' ? !n.personId : n.personId === k)).length)))));
+  const list = all.filter(n => !pf || (pf === '-' ? !n.personId : n.personId === pf)).sort((a, b) => b.created - a.created);
+  if (!list.length) { app.append(h('div', { class: 'empty' }, all.length ? 'اینجا یادداشتی نیست.' : 'هنوز یادداشتی برای ' + c.name + ' ننوشته‌ای.', h('br'), 'ایده‌ها، حرف‌های جلسه، لحن برند، کارهایی که باید یادت بمونه…')); return; }
+  noteCards(app, c, list, cardNums(all), !pf);
+}
+function noteCards(app, c, list, nums, showWho) {
   doneLast(list).forEach(n => app.append(h('div', { class: 'ncard' + (n.done ? ' cdone' : ''), onclick: () => noteSheet(c, n) },
-    cardHead(n, nums.get(n), noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
+    cardHead(n, nums.get(n), (showWho && getPerson(n.personId) ? '👤 ' + getPerson(n.personId).name + ' · ' : '') + noteDate(n.created) + (n.updated - n.created > 60000 ? ' · ویرایش شده' : '') + tickInfo(n.text)),
     noteBody(n, 12), thumbsRow(n.imgs))));
 }
 /* شماره‌ی هر کارت به ترتیب ساخته شدن (اولین یادداشت = ۱) */
@@ -961,21 +1066,23 @@ function noteDate(ts) {
   const d = new Date(ts), hm = C.fa(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
   return C.fmtJ(C.todayJ(ts)) + ' · ساعت ' + hm;
 }
-function noteSheet(c, n) {
+function noteSheet(c, n, personId) {
   sheet(n ? 'یادداشت' : 'یادداشت تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 7, placeholder: 'بنویس…\nبرای لیست تیک‌دار، خط رو با «۱.» شروع کن.' }, n ? n.text : ''));
-    let note = n, gone = false;
+    let note = n, gone = false, pid = n ? n.personId : (personId || '');
+    const who = personChips(c.id, () => pid, v => { pid = v; if (note && note.personId !== v) { note.personId = v; note.updated = Date.now(); save(); } });
     const pics = n ? n.imgs : [];
     // متن همیشه نگه داشته می‌شود: با دکمه‌ی ذخیره، با بستن، یا وقتی برنامه به پس‌زمینه می‌رود
     const persist = () => {
       const t = ta.value.trim();
       if (gone || (!t && !pics.length)) return false;
-      if (!note) { note = C.newNote(c.id, t); note.imgs = pics; S.notes.push(note); return true; }
+      if (!note) { note = C.newNote(c.id, t); note.imgs = pics; note.personId = pid; S.notes.push(note); return true; }
       if (!t) return false;
       if (t !== note.text) { note.text = t; note.updated = Date.now(); return true; }
       return false;
     };
-    b.append(listTools(ta), ta, imgStrip(pics, () => { if (n) { n.updated = Date.now(); save(); } }), h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim() && !pics.length) { ta.focus(); return; } close(); } }, 'ذخیره'));
+    b.append(peopleOf(c.id).length ? h('div', { class: 'field' }, h('label', null, 'درباره‌ی'), who) : null,
+      listTools(ta), ta, imgStrip(pics, () => { if (n) { n.updated = Date.now(); save(); } }), h('div', { style: { height: '10px' } }), h('button', { class: 'btn', onclick: () => { if (!ta.value.trim() && !pics.length) { ta.focus(); return; } close(); } }, 'ذخیره'));
     if (n) {
       b.append(h('div', { class: 'btns', style: { marginTop: '8px' } },
         h('button', { class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } } }, 'کپی'),
@@ -988,8 +1095,10 @@ function noteSheet(c, n) {
     return bg => { if (persist()) { save(); if (!bg) { route(); toast(isNew ? 'یادداشت جدا ذخیره شد' : 'ذخیره شد'); } } };
   });
 }
-function newScriptSheet(clientId, due) {
+function newScriptSheet(clientId, due, personId) {
   sheet(due ? 'محتوای تازه · ' + C.fmtJ(due) : 'سناریوی تازه', (b, close) => {
+    let pid = personId || '';
+    const who = personChips(clientId, () => pid, v => { pid = v; });
     const title = h('input', { placeholder: 'موضوع، مثلاً: ریلز معرفی خدمات لیزر' });
     let kind = 'ریلز';
     const kinds = h('div', { class: 'chips' });
@@ -1001,7 +1110,7 @@ function newScriptSheet(clientId, due) {
     const drawT = () => { tpls.innerHTML = ''; [{ id: '', name: 'ساده (قلاب، بدنه، CTA)' }].concat(allT()).forEach(t => tpls.append(h('button', { class: 'chip' + (t.id === tpl ? ' on' : ''), onclick: () => { tpl = t.id; drawT(); } }, (t.mine ? '⭐ ' : '') + t.name))); };
     drawT();
     const create = () => {
-      const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId);
+      const s = C.newScript(title.value.trim() || 'سناریوی بی‌نام', clientId); s.personId = pid;
       const t = allT().find(x => x.id === tpl); if (t) s.beats = C.beatsFromParts(t.parts);
       s.kind = kind; s.status = due ? 'idea' : 'write'; s.author = S.settings.author || '';
       if (due) s.due = due;
@@ -1009,7 +1118,7 @@ function newScriptSheet(clientId, due) {
       if (due) { viewClient(clientId); toast('به تقویم اضافه شد'); } else go('#/s/' + s.id);
     };
     title.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
-    b.append(field('عنوان', title), field('نوع', kinds), field('قالب', tpls), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
+    b.append(field('عنوان', title), peopleOf(clientId).length ? field('درباره‌ی', who) : null, field('نوع', kinds), field('قالب', tpls), h('button', { class: 'btn', onclick: create }, 'شروع نوشتن'));
     setTimeout(() => title.focus(), 250);
   });
 }
@@ -1125,7 +1234,9 @@ function buildInfo(app) {
   const title = h('input', { value: s.title });
   title.addEventListener('input', () => { s.title = title.value.trim() || 'سناریوی بی‌نام'; $('.bar .ttl').textContent = s.title; touch(); });
   const client = h('select', null, h('option', { value: '' }, 'بدون مشتری'), S.clients.map(c => h('option', { value: c.id, selected: c.id === s.clientId }, c.name)));
-  client.addEventListener('change', () => { s.clientId = client.value; touch(); });
+  const mkWho = () => { const f = field('درباره‌ی (شخص)', personChips(s.clientId, () => s.personId, v => { s.personId = v; touch(); })); f.style.display = peopleOf(s.clientId).length ? '' : 'none'; return f; };
+  let whoF = mkWho();
+  client.addEventListener('change', () => { s.clientId = client.value; s.personId = ''; touch(); const f = mkWho(); whoF.replaceWith(f); whoF = f; });
   const chipRow = (vals, getv, setv) => {
     const row = h('div', { class: 'chips', style: { flexWrap: 'wrap' } });
     const draw = () => { row.innerHTML = ''; vals.forEach(([k, l]) => row.append(h('button', { class: 'chip' + (getv() === k ? ' on' : ''), onclick: () => { setv(k); touch(); draw(); } }, l))); };
@@ -1137,7 +1248,7 @@ function buildInfo(app) {
   feedback.addEventListener('input', () => { s.feedback = feedback.value; touch(); });
   const notes = autoGrow(h('textarea', { rows: 3, placeholder: 'لوکیشن، وسایل لازم، لباس، موزیک، نکته‌های ضبط…' }, s.notes));
   notes.addEventListener('input', () => { s.notes = notes.value; touch(); });
-  app.append(field('عنوان', title), field('مشتری', client),
+  app.append(field('عنوان', title), field('مشتری', client), whoF,
     field('وضعیت', chipRow(C.STATUS.map(x => [x.k, x.label]), () => s.status, v => { s.status = v; })),
     field('نظر و اصلاحیه‌های مشتری', feedback),
     field('نوع', chipRow(C.KINDS.map(k => [k, k]), () => s.kind, v => { s.kind = v; })),
