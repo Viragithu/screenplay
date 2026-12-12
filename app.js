@@ -281,11 +281,12 @@ function viewMe() {
   app.append(h('div', { class: 'bar' }, ib('back', () => back('#/'), 'برگشت'), h('h1', null, '📝 یادداشت شخصی')));
   const g = C.todoGroups(S.todos), open = S.todos.filter(x => !x.done).length;
   const tabB = (k, label) => h('button', { class: meTab.t === k ? 'on' : '', onclick: () => { meTab.t = k; viewMe(); } }, label);
+  app.append(dayStrip());
   app.append(h('div', { class: 'seg' }, tabB('todo', 'کارها ' + C.fa(open)), tabB('notes', 'یادداشت‌ها ' + C.fa(S.myNotes.length))));
   if (meTab.t === 'notes') return buildMyNotes(app);
 
   // افزودن سریع: بنویس و Enter بزن
-  let due = C.todayJ();
+  let due = meTab.day || C.todayJ();
   const inp = h('input', { type: 'text', placeholder: 'کار تازه… (مثلاً قبض برق)', enterkeyhint: 'done' });
   const dayChips = h('div', { class: 'chips', style: { marginTop: '8px', paddingBottom: '0' } });
   const dayStr = n => { const t = C.parseJ(C.todayJ()), j = C.d2j(C.j2d(t.jy, t.jm, t.jd) + n); return C.jStr(j.jy, j.jm, j.jd); };
@@ -316,6 +317,7 @@ function viewMe() {
       list.append(h('h2', { class: cls || '' }, label, h('span', { class: 'hcnt' }, C.fa(arr.length))));
       list.append(h('div', { class: 'card tlist' }, arr.map(x => todoRow(x, showDue))));
     };
+    if (meTab.day) return drawDay(meTab.day);
     if (!S.todos.length) { list.append(h('div', { class: 'empty' }, 'هنوز کاری ننوشتی.', h('br'), 'کارای روزمره‌ت رو اینجا بنویس؛ فقط مال خودته و قاطی مشتری‌ها نمی‌شه.')); return; }
     sec('عقب افتاده', g.late, 'late', true);
     const t = C.parseJ(today);
@@ -335,7 +337,44 @@ function viewMe() {
       } }, '🧹 پاک کردن انجام‌شده‌ها'));
     }
   }
+  function drawDay(ds) {
+    const j = C.parseJ(ds), d = C.daysUntil(ds);
+    const label = (d === 0 ? 'امروز، ' : d === 1 ? 'فردا، ' : d === -1 ? 'دیروز، ' : '') + C.WEEKDAYS[C.weekCol(j.jy, j.jm, j.jd)] + ' ' + C.fmtJ(ds);
+    const todos = S.todos.filter(x => x.due === ds).sort((a, b) => a.done - b.done || a.created - b.created);
+    list.append(h('h2', { class: 'hrow' }, h('span', null, label, h('span', { class: 'hcnt' }, C.fa(todos.length))),
+      h('button', { class: 'hlink', onclick: () => { meTab.day = ''; viewMe(); } }, 'همه‌ی کارها ‹')));
+    list.append(todos.length ? h('div', { class: 'card tlist' }, todos.map(x => todoRow(x, false)))
+      : h('div', { class: 'card empty', style: { padding: '16px' } }, 'برای این روز کاری ننوشتی.'));
+    const sc = S.scripts.filter(x => x.due === ds && !x.archived);
+    if (sc.length) {
+      list.append(h('h2', null, '🎬 محتوای مشتری‌ها', h('span', { class: 'hcnt' }, C.fa(sc.length))));
+      list.append(h('div', { class: 'card list' }, sc.map(x => scriptRow(x, true))));
+    }
+  }
   drawList();
+}
+/* نوار روزها بالای یادداشت شخصی: هر روز چند کار و چند محتوا دارد */
+function dayStrip() {
+  const t = C.parseJ(C.todayJ()), t0 = C.j2d(t.jy, t.jm, t.jd);
+  const strip = h('div', { class: 'dstrip' });
+  let onEl = null;
+  for (let n = -3; n <= 13; n++) {
+    const j = C.d2j(t0 + n), ds = C.jStr(j.jy, j.jm, j.jd), wd = C.weekCol(j.jy, j.jm, j.jd);
+    const open = S.todos.filter(x => x.due === ds && !x.done).length;
+    const late = n < 0 && open;
+    const sc = S.scripts.filter(x => x.due === ds && !x.archived && x.status !== 'done').length;
+    const el = h('button', { class: 'dcell' + (n === 0 ? ' today' : '') + (meTab.day === ds ? ' on' : '') + (wd === 6 ? ' fri' : '') + (n < 0 ? ' past' : ''),
+      onclick: () => { meTab.day = meTab.day === ds ? '' : ds; meTab.t = 'todo'; viewMe(); } },
+      h('span', { class: 'dw' }, 'شیدسچپج'[wd]),
+      h('b', null, C.fa(j.jd)),
+      h('span', { class: 'dd' }, open ? h('i', { class: late ? 'late' : '' }) : null, sc ? h('i', { class: 'sc' }) : null));
+    if (meTab.day ? meTab.day === ds : n === 0) onEl = el;
+    strip.append(el);
+  }
+  requestAnimationFrame(() => { if (onEl) strip.scrollLeft += onEl.getBoundingClientRect().left - strip.getBoundingClientRect().left - strip.clientWidth / 2 + onEl.clientWidth / 2; });
+  const j = C.parseJ(C.todayJ());
+  return h('div', { class: 'dwrap' }, h('div', { class: 'dmonth' }, C.MONTHS[j.jm - 1] + ' ' + C.fa(j.jy),
+    h('span', { class: 'mut sm' }, ' · ', h('i', { class: 'lg' }), ' کار  ', h('i', { class: 'lg sc' }), ' محتوا')), strip);
 }
 function pickDay(val, onPick) {
   sheet('کدوم روز؟', (b, close) => {
