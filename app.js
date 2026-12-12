@@ -1407,6 +1407,12 @@ function coverStyleBox(s) {
       h('div', { class: 'm' }, h('b', null, st.name), h('div', { class: 'sub' }, g.name), h('div', { class: 'tip' }, st.tip),
         st.shot ? h('div', { class: 'tip' }, '📸 ' + st.shot) : null,
         h('div', { class: 'btns', style: { marginTop: '8px' } },
+          h('button', { class: 'btn sm', onclick: () => {
+            const add = C.coverChecks(st).filter(t => !s.checklist.some(x => x.text === t));
+            if (!add.length) { toast('از قبل توی چک‌لیست ضبط هست'); return; }
+            add.forEach(t => s.checklist.push({ id: C.uid(), text: t, done: false })); touch();
+            toast(C.fa(add.length) + ' مورد به چک‌لیست ضبط (تب مشخصات) اضافه شد');
+          } }, '+ چک‌لیست ضبط'),
           h('button', { class: 'btn sm sec', onclick: () => coverStylePicker(s, draw) }, 'عوض کردن'),
           h('button', { class: 'btn sm sec', onclick: () => { const old = s.coverStyle; s.coverStyle = ''; touch(); draw(); toast('سبک برداشته شد', () => { s.coverStyle = old; touch(); draw(); }); } }, 'برداشتن')))));
   };
