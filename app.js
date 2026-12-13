@@ -277,7 +277,6 @@ function viewLearn(id) {
   }
   app.append(art);
   const links = [];
-  if (a.source) links.push(h('p', { class: 'sm' }, h('a', { href: a.source[1], target: '_blank', rel: 'noopener noreferrer' }, a.source[0])));
   if (a.tag && S.bank.some(x => x.tag === a.tag)) links.push(h('button', { class: 'btn sec', onclick: () => { bankTab.g = a.tag; bankTab.c = ''; bankTab.t = S.bank.some(x => x.tag === a.tag && x.kind === 'hook') ? 'hook' : 'cta'; go('#/bank'); } }, '📚 نمونه‌های «' + a.tag + '» در بانک'));
   if (a.tpl) links.push(h('div', { class: 'mut sm', style: { textAlign: 'center', margin: '4px 0 12px' } }, 'موقع ساختن سناریو، قالب «' + a.tpl + '» رو انتخاب کن.'));
   if (links.length) app.append(...links);
@@ -737,11 +736,12 @@ function editAuthor() {
 function scriptRow(s, showClient) {
   const c = getClient(s.clientId);
   const lines = C.hasContent(s);
+  const checks = recordingChecks(s);
   return h('div', { class: 'it', onclick: () => go('#/s/' + s.id) },
     showClient && c ? h('span', { class: 'dot', style: { background: c.color } }) : null,
     h('div', { class: 'm' }, h('b', null, s.title),
       h('div', { class: 'sub' }, showClient && c ? h('span', null, c.name + ' ·') : null, getPerson(s.personId) ? h('span', null, '👤 ' + getPerson(s.personId).name + ' ·') : null, h('span', null, s.kind), ...statusPills(s),
-        s.checklist.length ? h('span', null, '· ☑ ' + C.fa(s.checklist.filter(x => x.done).length) + '/' + C.fa(s.checklist.length)) : null,
+        checks.length ? h('span', null, '· ☑ ' + C.fa(checks.filter(x => x.done).length) + '/' + C.fa(checks.length)) : null,
         h('span', null, '· ' + C.relTime(s.updated)), lines ? null : h('span', null, '· خالی'))),
     h('span', { class: 'chev' }, '‹'));
 }
@@ -1299,12 +1299,7 @@ function drawEditorPage() {
   app.append(seg);
   centerTab(seg);
   if (tab === 'script' || tab === 'caption') brandPeek(app, c);
-  if (tab === 'script') {
-    feedbackBox(app);
-    if (s.mode === 'beats') buildBeats(app);
-    if (s.checklist.some(x => x.coverCheck)) app.append(checklistBox(s, true));
-    if (s.mode === 'film') buildEditor(app);
-  }
+  if (tab === 'script') { feedbackBox(app); if (s.mode === 'beats') buildBeats(app); else buildEditor(app); }
   else if (tab === 'caption') buildCaption(app);
   else if (tab === 'imgs') buildPhotos(app);
   else if (tab === 'mirror') buildMirror(app);
@@ -1399,54 +1394,6 @@ function toggleFilm() {
   touch(); tab = 'script'; window.scrollTo(0, 0); drawEditorPage();
 }
 
-/* ---------- سبک کاور ---------- */
-// تصویر کوچک هر سبک از یک تصویر ۸×۵ بریده می‌شود
-const coverThumb = (st, w) => h('i', { class: 'cvth', style: { width: w + 'px', backgroundPosition: (st.i % 8) / 7 * 100 + '% ' + Math.floor(st.i / 8) / 4 * 100 + '%' } });
-function updateCoverStyle(s, id) {
-  s.coverStyle = id;
-  C.syncCoverChecks(s);
-  s.updated = Date.now();
-  save();
-}
-function coverStyleBox(s) {
-  const box = h('div');
-  const draw = () => {
-    box.innerHTML = '';
-    const st = C.coverStyle(s.coverStyle);
-    if (!st) { box.append(h('button', { class: 'btn sec', style: { width: '100%' }, onclick: () => coverStylePicker(s, draw) }, '🎨 انتخاب از ' + C.fa(C.COVER_STYLES.length) + ' سبک کاور')); return; }
-    const g = C.COVER_GROUPS.find(x => x.k === st.g);
-    box.append(h('div', { class: 'card cvsel' }, h('button', { class: 'cvbig', onclick: () => coverStylePicker(s, draw), 'aria-label': 'عوض کردن سبک' }, coverThumb(st, 76)),
-      h('div', { class: 'm' }, h('b', null, st.name), h('div', { class: 'sub' }, g.name), h('div', { class: 'tip' }, st.tip),
-        st.shot ? h('div', { class: 'tip' }, '📸 ' + st.shot) : null,
-        h('div', { class: 'btns', style: { marginTop: '8px' } },
-          h('button', { class: 'btn sm', onclick: () => { setTab('script'); $('#cover-shots').scrollIntoView({ block: 'nearest' }); } }, 'شات‌های کاور'),
-          h('button', { class: 'btn sm sec', onclick: () => coverStylePicker(s, draw) }, 'عوض کردن'),
-          h('button', { class: 'btn sm sec', onclick: () => {
-            const oldChecks = s.checklist.filter(x => x.coverCheck);
-            updateCoverStyle(s, '');
-            draw();
-            toast('سبک برداشته شد', () => {
-              s.checklist.push(...oldChecks);
-              updateCoverStyle(s, st.id);
-              if (cur === s && $('.ctabs')) drawEditorPage();
-            });
-          } }, 'برداشتن')))));
-  };
-  draw();
-  return box;
-}
-function coverStylePicker(s, done) {
-  sheet('🎨 سبک کاور', (b, close) => {
-    b.append(h('div', { class: 'mut sm', style: { marginBottom: '8px' } }, 'سبک رو انتخاب کن تا شات کاور به سناریو اضافه بشه و سبک کنار آمار این پست ذخیره بمونه.'));
-    const heads = {};
-    b.append(h('div', { class: 'chips' }, C.COVER_GROUPS.map(g => h('button', { class: 'chip', onclick: () => heads[g.k].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, g.name))));
-    C.COVER_GROUPS.forEach(g => {
-      b.append(heads[g.k] = h('h2', null, g.name), h('div', { class: 'cvgrid' }, C.COVER_STYLES.filter(x => x.g === g.k).map(st =>
-        h('button', { class: 'cvtile' + (s.coverStyle === st.id ? ' on' : ''), onclick: () => { updateCoverStyle(s, st.id); close(); done(); toast('سبک «' + st.name + '» انتخاب شد'); } },
-          coverThumb(st, 96), h('span', null, st.name)))));
-    });
-  });
-}
 /* ---------- کپشن ---------- */
 function buildCaption(app) {
   const s = cur;
@@ -1476,14 +1423,7 @@ function buildCaption(app) {
     tags.value = nv; s.tags = nv; tags.dispatchEvent(new Event('input')); toast('هشتگ‌ها اضافه شد');
   } }, '+ ' + (g.length > 32 ? g.slice(0, 32) + '…' : g))))
     : cl ? h('div', { class: 'count', style: { textAlign: 'right' } }, h('a', { href: '#', onclick: e => { e.preventDefault(); editClient(cl); } }, 'هشتگ‌های همیشگی ' + cl.name + ' رو یه بار ذخیره کن'), ' تا اینجا با یه لمس اضافه بشن.') : null;
-  // مدل‌های متن کاور: لمس = نشستن قالب و انتخاب اولین جای خالی
-  const models = h('div', { class: 'chips', style: { marginTop: '6px' } }, C.COVER_TEXT.map(m => h('button', { class: 'chip', title: m.tpl, onclick: () => {
-    const v = cover.value.trimEnd(), at = v ? v.length + 1 : 0;
-    cover.value = (v ? v + '\n' : '') + m.tpl;
-    cover.dispatchEvent(new Event('input')); cover.focus();
-    const i = cover.value.indexOf('…', at); if (i >= 0) cover.setSelectionRange(i, i + 1);
-  } }, m.name)));
-  app.append(field('کاور', cover, h('div', { class: 'count', style: { textAlign: 'right' } }, 'مدل متن: یکی رو بزن و «…» رو پر کن'), models), field('سبک کاور', coverStyleBox(s)), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
+  app.append(field('کاور', cover), field('کپشن', cap, cc), field('هشتگ‌ها', tags, tc, quick),
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => copy(s.caption.trim() + (s.tags.trim() ? '\n\n' + s.tags.trim() : ''), 'کپشن و هشتگ') }, 'کپی کپشن + هشتگ'),
       h('button', { class: 'btn sec', onclick: () => copy(s.tags.trim(), 'هشتگ‌ها') }, 'فقط هشتگ')));
@@ -1538,29 +1478,25 @@ function buildInfo(app) {
 }
 /* چک‌لیست ضبط: لیست تیک‌دار وسایل و کارهای قبل از ضبط */
 const CHECK_SUG = ['نور', 'میکروفون', 'شارژ گوشی', 'حافظه‌ی خالی', 'لباس', 'لوکیشن', 'وسایل صحنه', 'سه‌پایه'];
-function checklistBox(s, coverOnly = false) {
-  const box = h('div', { class: 'field', id: coverOnly ? 'cover-shots' : 'recording-checklist' });
+const recordingChecks = s => s.checklist.filter(x => !x.coverCheck);
+function checklistBox(s) {
+  const box = h('div', { class: 'field' });
   const draw = () => {
     box.innerHTML = '';
-    const items = coverOnly ? s.checklist.filter(x => x.coverCheck) : s.checklist;
-    const done = items.filter(x => x.done).length;
-    const title = coverOnly ? '🎥 لیست شات کاور' : 'چک‌لیست ضبط';
-    box.append(h('label', null, title + (items.length ? ' · ' + C.fa(done) + ' از ' + C.fa(items.length) : '')));
+    const checks = recordingChecks(s);
+    const done = checks.filter(x => x.done).length;
+    box.append(h('label', null, 'چک‌لیست ضبط' + (checks.length ? ' · ' + C.fa(done) + ' از ' + C.fa(checks.length) : '')));
     const list = h('div', { class: 'card ck' });
-    items.forEach(it => {
-      const toggle = () => { it.done = !it.done; touch(); draw(); };
-      list.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
-        h('button', { class: 'ckbox', onclick: toggle, 'aria-label': it.text, 'aria-pressed': String(it.done) }, it.done ? '✓' : ''),
-        h('span', { onclick: toggle }, it.text),
-        it.coverCheck ? null : h('button', { class: 'ckdel', onclick: () => { s.checklist = s.checklist.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×')));
-    });
-    box.append(list);
-    if (coverOnly) return;
+    checks.forEach(it => list.append(h('div', { class: 'ckrow' + (it.done ? ' done' : '') },
+      h('button', { class: 'ckbox', onclick: () => { it.done = !it.done; touch(); draw(); }, 'aria-label': it.done ? 'برداشتن تیک' : 'تیک' }, it.done ? '✓' : ''),
+      h('span', { onclick: () => { it.done = !it.done; touch(); draw(); } }, it.text),
+      h('button', { class: 'ckdel', onclick: () => { s.checklist = s.checklist.filter(x => x !== it); touch(); draw(); }, 'aria-label': 'حذف' }, '×'))));
     const inp = h('input', { placeholder: 'مورد تازه، مثلاً: رینگ لایت' });
-    const add = t => { t = t.trim(); if (!t || s.checklist.some(x => x.text === t)) return false; s.checklist.push({ id: C.uid(), text: t, done: false }); touch(); return true; };
+    const add = t => { t = t.trim(); if (!t || checks.some(x => x.text === t)) return false; s.checklist.push({ id: C.uid(), text: t, done: false }); touch(); return true; };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (add(inp.value)) { draw(); box.querySelector('input').focus(); } } });
     list.append(h('div', { class: 'ckadd' }, inp, h('button', { class: 'btn sm', onclick: () => { if (add(inp.value)) draw(); } }, 'افزودن')));
-    const sug = CHECK_SUG.filter(x => !s.checklist.some(y => y.text === x));
+    box.append(list);
+    const sug = CHECK_SUG.filter(x => !checks.some(y => y.text === x));
     if (sug.length) box.append(h('div', { class: 'chips', style: { marginTop: '6px' } }, sug.map(x => h('button', { class: 'chip', onclick: () => { add(x); draw(); } }, '+ ' + x))));
   };
   draw();
@@ -2231,22 +2167,13 @@ function insightsSheet(c) {
     const kinds = C.KINDS.map(k => { const l = list.filter(x => x.kind === k); return l.length ? { k, n: l.length, avg: l.reduce((a, x) => a + x.stats.views, 0) / l.length } : null; }).filter(Boolean).sort((a, b2) => b2.avg - a.avg);
     if (kinds.length > 1) b.append(h('h2', null, 'میانگین بازدید هر نوع'), h('div', { class: 'card', style: { padding: '8px 14px' } },
       kinds.map(x => h('div', { class: 'kv' }, h('span', null, x.k + ' (' + C.fa(x.n) + ')'), h('b', null, C.fmtNum(Math.round(x.avg)))))));
-    // هر سبک کاور چقدر بازدید گرفته
-    const styles = [...new Set(list.map(x => x.coverStyle).filter(Boolean))].map(id => {
-      const st = C.coverStyle(id), l = list.filter(x => x.coverStyle === id);
-      return st ? { st, n: l.length, avg: l.reduce((a, x) => a + x.stats.views, 0) / l.length, eng: l.reduce((a, x) => a + C.engagement(x.stats), 0) / l.length } : null;
-    }).filter(Boolean).sort((a, b2) => b2.avg - a.avg);
-    if (styles.length) b.append(h('h2', null, '🎨 کدوم سبک کاور بهتر جواب داده؟'), h('div', { class: 'card', style: { padding: '8px 14px' } },
-      styles.map((x, i) => h('div', { class: 'kv cvkv' }, h('span', null, coverThumb(x.st, 26), (i === 0 && styles.length > 1 ? '🏆 ' : '') + x.st.name + ' (' + C.fa(x.n) + ')'),
-        h('b', null, C.fmtNum(Math.round(x.avg)), h('small', null, ' · ' + C.pct(x.eng))))),
-      h('div', { class: 'mut sm', style: { padding: '6px 0 4px' } }, styles.length > 1 ? 'میانگین بازدید · تعامل. با ۳ پست یا بیشتر از هر سبک، مقایسه قابل‌اعتمادتره.' : 'برای مقایسه، برای پست‌های دیگه هم سبک کاور رو انتخاب کن.')));
     const top = (label, key, fmt) => {
       const sorted = list.slice().sort((a, b2) => key(b2) - key(a)).slice(0, 5);
       b.append(h('h2', null, label), h('div', { class: 'card list' }, sorted.map((x, i) => {
         const hook = x.mode === 'beats' ? (x.beats.find(bb => bb.role === 'hook') || {}).text || '' : '';
         return h('div', { class: 'it', onclick: () => { close(); go('#/s/' + x.id); } },
           h('span', { class: 'cnum' }, C.fa(i + 1)),
-          h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, fmt(x) + '، ' + x.kind + (C.coverStyle(x.coverStyle) ? '، کاور: ' + C.coverStyle(x.coverStyle).name : '')),
+          h('div', { class: 'm' }, h('b', null, x.title), h('div', { class: 'sub' }, fmt(x) + '، ' + x.kind),
             hook.trim() ? h('div', { class: 'sub', style: { display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'قلاب: ' + hook.trim().split('\n')[0]) : null));
       })));
     };
@@ -2643,7 +2570,7 @@ async function renderPdf(s, withPics, onProg) {
   const measure = (t, bold) => { ctx.font = font(bold, g.fs); return ctx.measureText(t).width / K; };
   const beats = s.mode === 'beats';
   const { pages } = C.layout(beats ? C.beatsToBlocks(s) : s.blocks, measure);
-  const total = pages.length + 1 + ((s.caption + s.tags + s.cover + s.coverStyle).trim() ? 1 : 0) + (withPics ? s.imgs.length : 0);
+  const total = pages.length + 1 + ((s.caption + s.tags + s.cover).trim() ? 1 : 0) + (withPics ? s.imgs.length : 0);
   const imgs = [];
   const blank = () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; ctx.direction = 'rtl'; ctx.textBaseline = 'alphabetic'; };
   const text = (t, x, y, align, bold, pt) => { ctx.font = font(bold, pt || g.fs); ctx.textAlign = align; ctx.fillText(t, x * K, y * K); };
@@ -2692,8 +2619,7 @@ async function renderPdf(s, withPics, onProg) {
     await grab();
   }
   // کپشن و هشتگ‌ها در صفحه‌ی آخر (برای فرستادن به مشتری جهت تأیید)
-  const cst = C.coverStyle(s.coverStyle);
-  const capText = [cst ? 'سبک کاور: ' + cst.name : '', s.cover.trim() ? 'کاور: ' + s.cover.trim() : '', s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
+  const capText = [s.cover.trim() ? 'کاور: ' + s.cover.trim() : '', s.caption.trim(), s.tags.trim()].filter(Boolean).join('\n\n');
   if (capText) {
     const capBlocks = capText.split('\n').map(x => ({ t: 'action', x }));
     const lines = [];

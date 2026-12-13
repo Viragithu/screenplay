@@ -61,7 +61,7 @@
   function newScript(title, clientId, mode) {
     const now = Date.now(), film = mode === 'film';
     return { id: uid(), clientId: clientId || '', personId: '', title: title || 'سناریوی بی‌نام', status: 'idea', kind: 'ریلز', due: '',
-      author: '', contact: '', logline: '', goal: '', cover: '', coverStyle: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], mirror: {}, imgs: [], stats: {}, created: now, updated: now,
+      author: '', contact: '', logline: '', goal: '', cover: '', notes: '', caption: '', tags: '', feedback: '', checklist: [], mirror: {}, imgs: [], stats: {}, created: now, updated: now,
       mode: film ? 'film' : 'beats', beats: film ? [] : simpleBeats(), blocks: [{ t: 'scene', x: '' }] };
   }
   const beatHas = b => !!b.text.trim();
@@ -109,10 +109,10 @@
   function cleanScript(s) {
     const src = s && typeof s === 'object' ? s : {};
     const o = Object.assign(newScript(), src);
-    for (const k of ['clientId', 'personId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'coverStyle', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
+    for (const k of ['clientId', 'personId', 'title', 'kind', 'due', 'author', 'contact', 'logline', 'goal', 'cover', 'notes', 'caption', 'tags', 'feedback']) o[k] = String(o[k] == null ? '' : o[k]);
     o.checklist = (Array.isArray(src.checklist) ? src.checklist : []).filter(x => x && typeof x === 'object' && String(x.text || '').trim())
+      // کلیدهای قدیمی برای حفظ اطلاعات در پشتیبان می‌مانند.
       .map(x => ({ id: String(x.id || uid()), text: String(x.text).trim(), done: !!x.done, ...(typeof x.coverCheck === 'string' && { coverCheck: x.coverCheck }) }));
-    syncCoverChecks(o);
     if (!o.title.trim()) o.title = 'سناریوی بی‌نام';
     if (!STATUS.some(x => x.k === o.status)) o.status = 'idea';
     o.id = String(o.id || uid()); o.created = +o.created || Date.now(); o.updated = +o.updated || o.created;
@@ -129,108 +129,6 @@
     // بخش‌های خالیِ قالب‌های قبلی جایشان را به قلاب، بدنه، دعوت به اقدام می‌دهند
     if (!o.beats.some(beatHas)) o.beats = simpleBeats();
     return o;
-  }
-  /* ---------- مدل‌های متن کاور ---------- */
-  // «…» جای خالی است؛ با لمس، متن در کادر کاور می‌نشیند و جای خالی انتخاب می‌شود
-  const COVER_TEXT = [
-    { name: 'سؤالی', tpl: '… درد داره؟' },
-    { name: 'عددی', tpl: '۳ اشتباه بعد از …' },
-    { name: 'هشدار', tpl: 'این کار رو با … نکن' },
-    { name: 'افسانه یا واقعیت', tpl: '… واقعاً …؟ ❌' },
-    { name: 'قبل و بعد', tpl: '… ماه بعد از …' },
-    { name: 'صدا زدن مخاطب', tpl: 'اگه … داری…' },
-    { name: 'مقایسه', tpl: '… یا …؟' },
-    { name: 'نتیجه‌ی ملموس', tpl: '… ساعت، بدون …' },
-    { name: 'پشت صحنه', tpl: 'پشت صحنه‌ی …' },
-    { name: 'حرف بیمار', tpl: '«فکر نمی‌کردم انقدر …»' },
-    { name: 'دکتر جواب می‌ده', tpl: 'دکتر … جواب می‌ده: …؟' },
-    { name: 'غیرمنتظره', tpl: '… اشتباهه!' },
-    { name: 'راهنما', tpl: 'چطور بفهمی … لازم داری؟' },
-    { name: 'هزینه', tpl: 'چرا قیمت … این‌قدر فرق داره؟' },
-    { name: 'سری', tpl: '… | قسمت …' },
-  ];
-  /* ---------- سبک‌های کاور (ترتیب = جای تصویر در cover-styles.webp، ۸ ستون) ---------- */
-  const COVER_GROUPS = [
-    { k: 'lay', name: 'چیدمان متن' }, { k: 'pro', name: 'سبک‌های قوی‌تر' }, { k: 'face', name: 'با چهره‌ی دکتر یا مدل' },
-    { k: 'ba', name: 'قبل و بعد' }, { k: 'ba2', name: 'قبل و بعد پیشرفته' },
-  ];
-  // shot: چه عکسی برای این کاور سر فیلم‌برداری لازم است
-  const COVER_STYLES = [
-    ['lay', 'title', 'تیتر بزرگ وسط', 'دو خط درشت + زیرتیتر کوچک؛ ساده‌ترین و همه‌کاره', ''],
-    ['lay', 'highlight', 'کلمه‌ی هایلایت', 'یک کلمه با رنگ برند', 'یک فریم ساده با فضای خالی وسط کادر'],
-    ['lay', 'bignum', 'عدد بزرگ', 'عدد غول‌پیکر + متن کوچک؛ برای مدل عددی', ''],
-    ['lay', 'split', 'دوتکه‌ی بالا و پایین', 'دو تصویر بالا و پایین با برچسب و نوار وسط', 'دو عکس هم‌اندازه برای بالا و پایین'],
-    ['lay', 'docside', 'چهره‌ی دکتر + متن', 'عکس یک طرف، تیتر طرف دیگر، اسم پایین', 'دکتر یک طرف کادر، طرف دیگر خالی برای متن'],
-    ['lay', 'bubble', 'حباب سؤال', 'متن داخل حبابی شبیه کامنت یا دایرکت', 'اسکرین‌شات کامنت یا سؤال واقعی (با اجازه)'],
-    ['lay', 'series', 'برچسب سری', 'نوار ثابت گوشه + تیتر؛ برای محتوای پیوسته', 'فریم با فضای خالی پایین کادر برای تیتر'],
-    ['lay', 'bar', 'نوار پایین', 'تصویر تمام‌صفحه + نوار رنگی تیتر', 'عکس تمام‌قد یا نمای باز با پایین خلوت'],
-    ['pro', 'behind', 'متن پشت سوژه', 'کلمه‌ی درشت پشت سر دکتر؛ حس مجله‌ای (حذف پس‌زمینه در CapCut یا Canva)', 'دکتر وسط کادر، بالای سرش خالی، پس‌زمینه‌ی ساده'],
-    ['pro', 'native', 'نیتیو (شبیه ریلز معمولی)', 'فریم واقعی + متن با کادر سفید مثل متن خود اینستاگرام؛ شبیه تبلیغ نیست', 'یک فریم طبیعی از خود ویدیو'],
-    ['pro', 'annotate', 'حاشیه‌نویسی دستی', 'دایره و فلش قرمز روی یک نقطه؛ کنجکاوی «کجا؟ چرا؟»', 'عکس نزدیک از همان نقطه‌ای که درباره‌ش حرف می‌زنی'],
-    ['pro', 'emotion', 'چهره با حس', 'تعجب، اخم یا خنده + یک جمله‌ی کوتاه', 'دکتر با حالت اغراق‌شده (تعجب، «نه!»، خنده)'],
-    ['pro', 'notes', 'یادداشت گوشی', 'شبیه اسکرین‌شات نوت شخصی؛ زیاد ذخیره می‌شود', ''],
-    ['pro', 'editorial', 'ادیتوریال (مجله‌ای)', 'نازک و ضخیم، رنگ کم، فضای خالی زیاد؛ برای کلینیک لوکس', ''],
-    ['pro', 'object', 'شیء قهرمان', 'یک شیء از نزدیک وسط کادر + یک ادعای کوتاه', 'شیء (دندان، ابزار، محصول) از نزدیک با نور خوب و پس‌زمینه‌ی تیره یا ساده'],
-    ['pro', 'dodont', 'غلط / درست', 'دو نیمه‌ی قرمز و سبز با سؤال وسط؛ کامنت‌گیر', 'دو عکس: روش غلط و روش درست'],
-    ['face', 'look', 'نگاه به سمت متن', 'چهره یک طرف و نگاهش به سمت متن؛ چشم بیننده دنبالش می‌رود', 'دکتر یک طرف کادر، نگاه به سمت خالیِ کادر'],
-    ['face', 'point', 'اشاره به متن', 'دکتر با دست به تیتر اشاره می‌کند', 'دکتر با انگشت به بالا یا کنار کادر اشاره کند'],
-    ['face', 'sticker', 'دوربُر سفید (استیکری)', 'چهره جدا شده با خط سفید روی رنگ برند', 'دکتر جلوی دیوار ساده (برای حذف پس‌زمینه)'],
-    ['face', 'sign', 'تابلو یا شیء در دست', 'متن روی کاغذ یا تابلو در دست دکتر', 'دکتر کاغذ یا تابلوی سفید جلوی سینه بگیرد'],
-    ['face', 'closeup', 'کلوزآپ صورت', 'صورت نزدیک و بزرگ، متن در نوار بالا', 'کلوزآپ صورت با حس، بالای سر کمی جا'],
-    ['face', 'halfface', 'نیمه‌نیمه روی صورت', 'نیمی از صورت قبل، نیمی بعد؛ پوست و زیبایی', 'عکس روبه‌روی صاف، قبل و بعد با همان قاب'],
-    ['face', 'talk', 'دکتر و بیمار (گفتگو)', 'دو نفر روبه‌روی هم با حباب گفتگو', 'دکتر و بیمار روبه‌روی هم، هر دو در کادر'],
-    ['face', 'react', 'واکنش + استیکر', 'حس اغراق‌شده با ایموجی بزرگ؛ برای موضوع داغ، کم استفاده شود', 'دکتر با واکنش تعجب یا شوک'],
-    ['ba', 'side', 'کنار هم با فلش', 'قبل سمت راست، فلش به چپ', 'قبل و بعد روبه‌رو با همان قاب'],
-    ['ba', 'slider', 'اسلایدر', 'یک صورت با خط و دستگیره‌ی وسط؛ «بکش و ببین»', 'قبل و بعد روبه‌روی صاف، دقیقاً هم‌تراز'],
-    ['ba', 'timeline', 'تایم‌لاین', 'سه یا چهار مرحله زیر هم با تاریخ', 'عکس هر مرحله با همان قاب و نور (شروع، وسط، پایان)'],
-    ['ba', 'polaroid', 'پولاروید', 'دو عکس چاپی کج با چسب؛ حس واقعی', 'قبل و بعد نزدیک از ناحیه‌ی درمان'],
-    ['ba', 'stack', 'نزدیک بالا و پایین', 'فقط ناحیه‌ی درمان، خیلی نزدیک؛ دندان، لب، بینی', 'کلوزآپ ناحیه‌ی درمان، قبل و بعد با همان فاصله'],
-    ['ba', 'hidden', 'بعدِ پنهان', '«بعد» تار با علامت سؤال؛ نتیجه آخر ویدیو', 'قبل و بعد؛ «بعد» در کاور تار می‌شود'],
-    ['ba', 'pip', 'تصویر در تصویر', '«بعد» تمام‌صفحه و «قبل» در قاب کوچک گوشه', 'بعد با کیفیت بالا + قبل با همان قاب'],
-    ['ba', 'loupe', 'ذره‌بین', 'دو دایره‌ی بزرگ‌نمایی؛ برای تغییرهای ریز پوست', 'ماکرو از یک نقطه‌ی پوست، قبل و بعد'],
-    ['ba2', 'oldphoto', 'عکس قدیمی در دست', 'بیمار امروز، عکس چاپی قبل را کنار صورتش گرفته؛ باورپذیرترین', 'عکس «قبل» را چاپ کن؛ بیمار کنار صورتش بگیرد'],
-    ['ba2', 'angles', 'چند زاویه', 'روبه‌رو، ۴۵ درجه و نیم‌رخ در دو ردیف؛ برای جراحی‌ها', 'سه زاویه (روبه‌رو، ۴۵ درجه، نیم‌رخ)، قبل و بعد'],
-    ['ba2', 'guess', 'کدوم قبله؟', 'دو عکس بدون برچسب؛ بیننده حدس می‌زند و کامنت می‌گذارد', 'قبل و بعد با همان قاب، بدون برچسب'],
-    ['ba2', 'mirror', 'واکنش جلوی آینه', 'حس بیمار در لحظه‌ی دیدن نتیجه + قبلِ کوچک در گوشه', 'لحظه‌ی اول دیدن نتیجه در آینه را ضبط کن (با اجازه)'],
-    ['ba2', 'diagonal', 'برش اریب', 'خط مورب به رنگ برند؛ پویا و متمایز', 'قبل و بعد روبه‌روی صاف، دقیقاً هم‌تراز'],
-    ['ba2', 'measure', 'اندازه‌گیری روی عکس', 'خط راهنما، زاویه یا عدد روی تصویر؛ حس تخصص', 'قبل و بعد با زاویه‌ی دقیقاً یکسان (برای خط‌کشی)'],
-    ['ba2', 'window', 'پنجره‌ی دایره‌ای', '«بعد» در کل کادر و پنجره‌ی گرد «قبل» روی همان نقطه', 'قبل و بعد روبه‌روی صاف، دقیقاً هم‌تراز'],
-    ['ba2', 'film', 'نوار فیلم', 'چهار فریم با شماره‌ی روز؛ روند تدریجی', 'عکس در ۴ زمان (مثلاً روز ۱، ۳۰، ۶۰، ۹۰) با همان قاب'],
-  ].map(([g, id, name, tip, shot], i) => ({ g, id, name, tip, shot, i }));
-  const coverStyle = id => COVER_STYLES.find(x => x.id === id) || null;
-  const isBA = st => st.g === 'ba' || st.g === 'ba2' || st.id === 'halfface';
-  const BA_CHECKS = [
-    ['lighting', 'قبل و بعد: همان نور و همان دیوار پشت'],
-    ['camera', 'قبل و بعد: همان فاصله و زاویه‌ی دوربین'],
-    ['pose', 'قبل و بعد: همان حالت صورت و لباس'],
-    ['filters', 'قبل و بعد: بدون آرایش و فیلتر'],
-    ['timeline', 'قبل و بعد: تاریخ عکس‌ها، فاصله‌ی زمانی یا تعداد جلسات ثبت شود'],
-  ];
-  const FACE_IDS = ['docside', 'behind', 'emotion'];
-  function syncCoverChecks(s) {
-    const st = coverStyle(s.coverStyle);
-    const pending = s.checklist.slice();
-    const checks = [];
-    if (st) {
-      const photoLabel = isBA(st) ? '📸 عکس قبل و بعد' : '📸 عکس کاور';
-      const photo = ' (' + st.name + ')';
-      const legacyPhoto = '📸 عکس کاور' + photo + (st.shot ? ': ' + st.shot : '');
-      const shot = st.shot || 'در صورت نیاز به عکس، یک قاب ساده با فضای خالی برای تیتر بگیر';
-      checks.push(['photo:' + st.id, photoLabel + photo + ': ' + shot, legacyPhoto]);
-      if (st.g === 'face' || FACE_IDS.includes(st.id)) {
-        checks.push(['face', 'کاور: جای خالی برای متن بذار؛ متن روی چشم و دهان نیفته']);
-      }
-      if (isBA(st)) checks.push(...BA_CHECKS);
-      if (isBA(st) || st.id === 'talk') checks.push(['consent', 'رضایت کتبی بیمار برای انتشار عکس']);
-    }
-    // تیک موارد مشترک و مواردی که قبلاً با دکمه اضافه شده‌اند حفظ می‌شود.
-    const automatic = checks.map(([coverCheck, text, legacy]) => {
-      let index = pending.findIndex(x => x.coverCheck === coverCheck);
-      if (index < 0) index = pending.findIndex(x => !x.coverCheck && (x.text === text || x.text === legacy));
-      const item = index < 0 ? { id: uid(), done: false } : pending.splice(index, 1)[0];
-      return { ...item, text, coverCheck };
-    });
-    s.checklist = automatic.concat(pending.filter(x => !x.coverCheck));
   }
   /* ---------- پرونده‌ی برند هر مشتری ---------- */
   const BRAND = [
@@ -689,16 +587,10 @@
   }
 
   /* ---------- خروجی متنی ---------- */
-  function appendCover(L, s) {
-    const st = coverStyle(s.coverStyle);
-    const cover = s.cover.trim();
-    if (cover || st) L.push('', '— کاور —' + (st ? ' (' + st.name + ')' : ''));
-    if (cover) L.push(cover);
-  }
   function beatsText(s) {
     const L = [s.title];
     s.beats.forEach(b => { L.push('', '— ' + b.name + ' —', b.text.trim() || '…'); });
-    appendCover(L, s);
+    if (s.cover.trim()) L.push('', '— کاور —', s.cover.trim());
     if (s.caption.trim()) L.push('', '— کپشن —', s.caption.trim());
     if (s.tags.trim()) L.push('', s.tags.trim());
     return L.join('\n') + '\n';
@@ -723,7 +615,6 @@
       else L.push(x);
       prev = b.t;
     }
-    appendCover(L, s);
     if (s.caption.trim()) L.push('', '', '— کپشن —', s.caption.trim());
     if (s.tags.trim()) L.push('', s.tags.trim());
     return L.join('\n') + '\n';
@@ -1057,7 +948,7 @@
     return fa(Math.floor(days / 365)) + ' سال پیش';
   }
 
-  const Core = { COVER_TEXT, COVER_GROUPS, COVER_STYLES, coverStyle, syncCoverChecks, clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
+  const Core = { clicheCta, BANK_LIB, missingLib, MIRROR, mirrorScore, BRIEF, briefCount, briefQuestions, briefText, parseBrief, parsePeople, PERSON, newPerson, cleanPerson, newGoal, cleanGoal, TEMPLATES, beatsFromParts, cleanTemplate, pct, STATS, cleanStats, hasStats, engagement, fmtNum, newBank, cleanBank, BRAND, hasBrand, quotaStatus, cleanImgs, allImgIds, newTodo, cleanTodo, todoGroups, listLine, listStats, toggleDone, clearDone, listEnter, toggleNumbers, DONE, newIdea, scriptFromIdea, promptLines, tagGroups, addTags, monthReport, WEEKDAYS, weekCol, monthGrid, jStr, addMonth, newNote, cleanNote, PARTS, newBeat, simpleBeats, beatHas, voiceSec, totalSec, fmtSec, hasContent, beatsToBlocks, MONTHS, todayJ, parseJ, monthLen, daysUntil, fmtJ, dueLabel, d2j, j2d, g2d, TYPES, STATUS, KINDS, COLORS, newClient, cleanClient, uid, fa, toEnDigits, newScript, newState, migrate, cleanScript, mergeBackup, nextType, emptyEnterType, detectType, convertText,
     scenes, characters, renameCharacter, normName, stats, words, suggest, toText, GEOM, wrap, layout, buildPdf, relTime };
   if (typeof module === 'object' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
