@@ -432,7 +432,7 @@ function pickDay(val, onPick) {
   });
 }
 function todoSheet(x, arr, clientId) {
-  const goal = arr === S.goals, L = arr || L, noun = goal ? 'هدف' : 'کار';
+  const goal = arr === S.goals, L = arr || S.todos, noun = goal ? 'هدف' : 'کار';
   sheet(x ? noun : noun + ' تازه', (b, close) => {
     const ta = autoGrow(h('textarea', { rows: 2, placeholder: goal ? 'مثلاً: ۱۰ هزار فالوور تا آخر دی' : 'چی کار باید بکنی؟' }, x ? x.text : ''));
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); close(); } });
